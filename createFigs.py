@@ -213,7 +213,7 @@ def plot_3d_hand_trajectories(data, save_path):
     # Set white background for the entire figure
     ax.set_facecolor('white')
     
-    # Plot success trajectories - same line color for all
+    # Plot success trajectories first (lower zorder)
     for traj in y_filtered_succ:
         # Use x values from data instead of frame numbers
         x_values = traj[:, 0]
@@ -225,17 +225,16 @@ def plot_3d_hand_trajectories(data, save_path):
         y_smooth = smooth_trajectory(y_values)
         z_smooth = smooth_trajectory(z_values)
         
-        # Plot the line in the same neutral color for all trajectories
-        ax.plot(x_smooth, y_smooth, z_smooth, color='gray', alpha=0.7, zorder=1)
+        # Plot the line in the same neutral color for all trajectories (lower zorder)
+        ax.plot(x_smooth, y_smooth, z_smooth, color='gray', alpha=0.7, zorder=10)
                 
         # Mark the starting point with a small blue dot with white outline
-        ax.scatter(x_smooth[0], y_smooth[0], z_smooth[0], color='blue', s=30, zorder=2, edgecolors='white', linewidths=1)
+        ax.scatter(x_smooth[0], y_smooth[0], z_smooth[0], color='blue', s=30, zorder=20, edgecolors='white', linewidths=1)
         
         # Mark the end point with a small green dot for successful reaches with white outline
-        ax.scatter(x_smooth[-1], y_smooth[-1], z_smooth[-1], color='green', s=30, zorder=3, edgecolors='#01a049', linewidths=1)
+        ax.scatter(x_smooth[-1], y_smooth[-1], z_smooth[-1], color='green', s=30, zorder=30, edgecolors='#01a049', linewidths=1)
     
-    # Plot fail trajectories - same line color as success trajectories
-    # Plot fail trajectories - same line color as success trajectories, but bring failures to front
+    # Plot fail trajectories with higher zorder to ensure they're always on top
     for traj in y_filtered_fail:
         # Use x values from data instead of frame numbers
         x_values = traj[:, 0]
@@ -247,14 +246,14 @@ def plot_3d_hand_trajectories(data, save_path):
         y_smooth = smooth_trajectory(y_values)
         z_smooth = smooth_trajectory(z_values)
         
-        # Plot the line in the same neutral color for all trajectories, but with higher zorder
-        ax.plot(x_smooth, y_smooth, z_smooth, color='gray', alpha=0.7, zorder=1)
+        # Plot the line with higher zorder to ensure it appears on top
+        ax.plot(x_smooth, y_smooth, z_smooth, color='gray', alpha=0.7, zorder=40)
                 
         # Mark the starting point with a small blue dot, higher zorder
-        ax.scatter(x_smooth[0], y_smooth[0], z_smooth[0], color='blue', s=30, zorder=4, edgecolors='white', linewidths=1)
+        ax.scatter(x_smooth[0], y_smooth[0], z_smooth[0], color='blue', s=30, zorder=50, edgecolors='white', linewidths=1)
         
-        # Mark the end point with a small red dot for failed reaches, higher zorder
-        ax.scatter(x_smooth[-1], y_smooth[-1], z_smooth[-1], color='red', s=30, zorder=5, edgecolors='#980002', linewidths=1)
+        # Mark the end point with a small red dot for failed reaches, highest zorder
+        ax.scatter(x_smooth[-1], y_smooth[-1], z_smooth[-1], color='red', s=30, zorder=60, edgecolors='#980002', linewidths=1)
     
     # Remove axes and labels
     ax.set_axis_off()
@@ -427,19 +426,23 @@ def main():
     data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_sideCam-0000_264DLC_resnet50_Reach2PDec5shuffle1_1030000.h5"
     curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20230913_christie2P_session007_ChristieGrantFigures.xlsx"
     save_path = r"Z:\PHYS\ChristieLab\Data\BR\Lab-Projects\ChristieGrant_Figs"
+    id = '20230913_christie2P_session007'
     
     vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_sideCam-0000.mp4"
     data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_filt_data.h5"
     data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_sideCam-0000DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
     curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20241010_christie2P_session001_ChristieGrantFigures.xlsx"
+    id = '20241010_christie2P_session001'
     
     vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_sideCam-0000.mp4"
     data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_filt_data.h5"
     data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_sideCam-0000DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
     curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20241021_christie2P_session003_ChristieGrantFigures.xlsx"
+    id = '20241021_christie2P_session003'
     
     # Extract indices from curated data
-    indices = extract_indices(curated_path)
+    reach_ndx = 34  # Example reach index, can be adjusted
+    indices = extract_indices(curated_path, reachndx=reach_ndx)
     
     # Process 3D plot data (mm data)
     data_mm = pd.read_hdf(data_path_mm)
@@ -455,10 +458,10 @@ def main():
     
     # Create plots
     plot_3d_hand_trajectories([succ_trajectories, fail_trajectories], 
-                              os.path.join(save_path, '3d_successful_reaches.png'))
+                              os.path.join(save_path, f'{id}_3d_reaches.png'))
     
     plot_reach_trajectories_with_video(hand, pellet, indices, vid_path,
-                                      os.path.join(save_path, 'reach_trajectories_video.png'))
+                                      os.path.join(save_path, f'{id}_overlayed_reach_trajectory_row{reach_ndx-2}.png'))
 
 if __name__ == "__main__":
     main()
