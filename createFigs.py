@@ -274,6 +274,46 @@ def plot_3d_hand_trajectories(data, save_path):
     ax.set_ylim(y_min - 0.15*y_range, y_max + 0.15*y_range)
     ax.set_zlim(z_min - 0.15*z_range, z_max + 0.15*z_range)
     
+    # Add a Cartesian coordinate system at origin with fixed arrow length of 3mm
+    # Use 3mm for each arrow (fixed physical measurement)
+    arrow_length = 3.0  # 3mm fixed length
+    
+    # Calculate the origin position (at the minimum values of the axes)
+    origin = np.array([x_min, y_min-4, z_min+2])
+    
+    # Draw the coordinate axes with improved arrows
+    # X-axis (left) - red (flipped to point right instead of left)
+    ax.quiver(origin[0], origin[1], origin[2], 
+              -arrow_length, 0, 0, 
+              color='red', arrow_length_ratio=0.15, linewidth=2.5, zorder=70)
+    # Y-axis (forward) - green  
+    ax.quiver(origin[0], origin[1], origin[2], 
+              0, arrow_length, 0, 
+              color='green', arrow_length_ratio=0.15, linewidth=2.5, zorder=70)
+    # Z-axis (up) - blue (flipped to point down instead of up)
+    ax.quiver(origin[0], origin[1], origin[2], 
+              0, 0, -arrow_length, 
+              color='blue', arrow_length_ratio=0.15, linewidth=2.5, zorder=70)
+    
+    # Add labels with appropriate offsets
+    label_offset = arrow_length * 0.25
+    
+    # Label for X-axis (now pointing right instead of left)
+    ax.text(origin[0] - arrow_length - label_offset, origin[1], origin[2], 
+            "left", color='black', fontsize=9, ha='right', va='bottom', zorder=70)
+    
+    # Label for Y-axis (forward)
+    ax.text(origin[0], origin[1] + arrow_length + label_offset, origin[2], 
+            "forward", color='black', fontsize=9, ha='left', va='center', zorder=70)
+    
+    # Label for Z-axis (now pointing down instead of up)
+    ax.text(origin[0], origin[1], origin[2] - arrow_length - label_offset, 
+            "up", color='black', fontsize=9, ha='center', va='center', zorder=70)
+    
+    #label scale at origin
+    ax.text(origin[0] - 0.5, origin[1] - 0.5, origin[2] + 0.5,
+            "3mm", color='black', fontsize=9, ha='right', va='top', zorder=70)
+    
     # Set view angle
     ax.view_init(elev=0, azim=15)
     
@@ -423,7 +463,7 @@ def main():
     # File paths
     vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_sideCam-0000_264.mp4"
     data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_filt_data.h5"
-    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_sideCam-0000_264DLC_resnet50_Reach2PDec5shuffle1_1030000.h5"
+    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_sideCam-0000DLC_resnet50_Reach2PDec5shuffle1_1030000.h5"
     curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20230913_christie2P_session007_ChristieGrantFigures.xlsx"
     save_path = r"Z:\PHYS\ChristieLab\Data\BR\Lab-Projects\ChristieGrant_Figs"
     id = '20230913_christie2P_session007'
