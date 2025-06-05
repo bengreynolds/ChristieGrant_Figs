@@ -6,6 +6,7 @@ import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import proj3d
 import cv2
 from scipy.signal import savgol_filter
+from matplotlib.lines import Line2D
 
 def extract_indices(curated_path, reachndx=6):
     """Extract frame indices from the curated data file."""
@@ -113,11 +114,19 @@ def get_3d_trajectories(data, curated_path, is_dlc=False, scorer=None):
         max_idx = row['reachMax']
         
         if is_dlc:
-            trajectory = data[scorer]['Hand']['y'].values[init_idx:max_idx]
-            trajectory = np.column_stack((trajectory, data[scorer]['Hand']['z'].values[init_idx:max_idx]))
+            # Get x, y, z coordinates
+            x_coords = data[scorer]['Hand']['x'].values[init_idx:max_idx]
+            y_coords = data[scorer]['Hand']['y'].values[init_idx:max_idx]
+            z_coords = data[scorer]['Hand']['z'].values[init_idx:max_idx]
+            # Stack into a single array
+            trajectory = np.column_stack((x_coords, y_coords, z_coords))
         else:
-            trajectory = data['Hand']['y_filt'].values[init_idx:max_idx]
-            trajectory = np.column_stack((trajectory, data['Hand']['z_filt'].values[init_idx:max_idx]))
+            # Get x, y, z coordinates
+            x_coords = data['Hand']['x_filt'].values[init_idx:max_idx]
+            y_coords = data['Hand']['y_filt'].values[init_idx:max_idx]
+            z_coords = data['Hand']['z_filt'].values[init_idx:max_idx]
+            # Stack into a single array
+            trajectory = np.column_stack((x_coords, y_coords, z_coords))
         
         if row['behaviors'] == 'grabbed':
             succ_trajectories.append(trajectory)
@@ -153,55 +162,59 @@ def smooth_trajectory(trajectory, window_length=11, polyorder=3):
     return savgol_filter(trajectory, window_length, polyorder)
 
 def plot_3d_hand_trajectories(data, save_path):
-    """Plot 3D hand trajectories with hidden axes and orientation in legend."""
+    """Plot 3D hand trajectories with visible axes and consistent line colors."""
     succ_trajectories, fail_trajectories = data
     
     fig = plt.figure(figsize=(10, 8))
     ax = fig.add_subplot(111, projection='3d')
     
-    # Plot success and fail trajectories with smoothing applied
-    for traj in succ_trajectories:
-        x = np.arange(len(traj))
-        # Apply smoothing to both dimensions
-        y_smooth = smooth_trajectory(traj[:, 0])
-        z_smooth = smooth_trajectory(traj[:, 1])
-        
-        ax.plot(x, y_smooth, z_smooth, color='green', alpha=0.7, 
-                label='Success' if 'Success' not in ax.get_legend_handles_labels()[1] else "")
-                
-        # Mark the initial hand position for the first trajectory
-        if traj is succ_trajectories[0]:
-            ax.scatter(x[0], y_smooth[0], z_smooth[0], color='blue', s=100, 
-                      edgecolors='black', zorder=5, label='Hand Init')
-            # Mark the max reach position
-            ax.scatter(x[-1], y_smooth[-1], z_smooth[-1], color='orange', s=100, 
-                      edgecolors='black', zorder=5, label='Hand Max')
+    # Create custom legend handles for start, success end, and fail end points
+    legend_handles = [
+        Line2D([0], [0], marker='o', color='w', label='Start Point',
+               markerfacecolor='blue', markersize=8, markeredgecolor='black'),
+        Line2D([0], [0], marker='o', color='w', label='Success End Point',
+               markerfacecolor='green', markersize=8, markeredgecolor='black'),
+        Line2D([0], [0], marker='o', color='w', label='Fail End Point',
+               markerfacecolor='red', markersize=8, markeredgecolor='black')
+    ]
     
-    for traj in fail_trajectories:
-        x = np.arange(len(traj))
-        # Apply smoothing to both dimensions
-        y_smooth = smooth_trajectory(traj[:, 0])
-        z_smooth = smooth_trajectory(traj[:, 1])
-        
-        ax.plot(x, y_smooth, z_smooth, color='red', alpha=0.7, 
-                label='Fail' if 'Fail' not in ax.get_legend_handles_labels()[1] else "")
-                
-        # Mark the initial hand position for the first trajectory
-        if traj is fail_trajectories[0]:
-            ax.scatter(x[0], y_smooth[0], z_smooth[0], color='blue', s=100, 
-                      edgecolors='black', zorder=5)
-            # Mark the max reach position 
-            ax.scatter(x[-1], y_smooth[-1], z_smooth[-1], color='orange', s=100, 
-                      edgecolors='black', zorder=5)
+    def plot_trajectories(ax, trajectories, start_color, end_color, end_label_color):
+        """
+        Plot a list of 3D trajectories on the given axes, marking start and end points with labels.
+        """
+        for traj in trajectories:
+            x_values, y_values, z_values = traj[:, 0], traj[:, 1], traj[:, 2]
+            x_smooth = smooth_trajectory(x_values)
+            y_smooth = smooth_trajectory(y_values)
+            z_smooth = smooth_trajectory(z_values)
+            ax.plot(x_smooth, y_smooth, z_smooth, color='gray', alpha=0.7)
+            # Start point
+            ax.scatter(x_smooth[0], y_smooth[0], z_smooth[0], color=start_color, s=30, zorder=5)
+            ax.text(x_smooth[0], y_smooth[0], z_smooth[0],
+                    f'({x_smooth[0]:.1f},{y_smooth[0]:.1f},{z_smooth[0]:.1f})',
+                    size=4, zorder=6, color=start_color, ha='left', va='bottom')
+            # End point
+            ax.scatter(x_smooth[-1], y_smooth[-1], z_smooth[-1], color=end_color, s=30, zorder=5)
+            ax.text(x_smooth[-1], y_smooth[-1], z_smooth[-1],
+                    f'({x_smooth[-1]:.1f},{y_smooth[-1]:.1f},{z_smooth[-1]:.1f})',
+                    size=4, zorder=6, color=end_label_color, ha='right', va='top')
+
+    # Plot success trajectories (end: green)
+    plot_trajectories(ax, succ_trajectories, start_color='blue', end_color='green', end_label_color='green')
+    # Plot fail trajectories (end: red)
+    plot_trajectories(ax, fail_trajectories, start_color='blue', end_color='red', end_label_color='red')
     
-    # Hide axes and add orientation indicators in legend
-    ax.set_axis_off()
-    ax.plot([0, 1], [0, 0], [0, 0], 'r-', alpha=0.7, label='X: Time (frames)')
-    ax.plot([0, 0], [0, 1], [0, 0], 'g-', alpha=0.7, label='Y: Y position')
-    ax.plot([0, 0], [0, 0], [0, 1], 'b-', alpha=0.7, label='Z: Z position')
+    # Set visible axes and labels
+    ax.set_xlabel('X position')
+    ax.set_ylabel('Y position')
+    ax.set_zlabel('Z position')
+    #invert z-axis to match the original code's orientation
+    ax.set_zlim(ax.get_zlim()[::-1])
+    # View angle to be lower and more towards y-position
+    ax.view_init(elev=0, azim=15)
     
-    ax.view_init(elev=30, azim=45)
-    ax.legend(loc='upper right')
+    #add legend handles to the plot
+    ax.legend(handles=legend_handles, loc='upper left', fontsize=10)
     
     plt.tight_layout()
     plt.savefig(save_path, dpi=300)
