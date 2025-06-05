@@ -8,7 +8,7 @@ import cv2
 from scipy.signal import savgol_filter
 from matplotlib.lines import Line2D
 
-def extract_indices(curated_path, reachndx=20):
+def extract_indices(curated_path, reachndx=34):
     """Extract frame indices from the curated data file."""
     curated_data = pd.read_excel(curated_path)
     row = curated_data.iloc[reachndx]
@@ -276,7 +276,7 @@ def plot_3d_hand_trajectories(data, save_path):
     ax.set_zlim(z_min - 0.15*z_range, z_max + 0.15*z_range)
     
     # Set view angle
-    ax.view_init(elev=15, azim=15)
+    ax.view_init(elev=0, azim=15)
     
     # Legend is needed to identify points
     legend_elements = [
@@ -314,7 +314,7 @@ def plot_3d_hand_trajectories(data, save_path):
 def plot_reach_trajectories_with_video(hand, pellet, indices, video_path, save_path):
     """Plot reach trajectories overlaid on video frames with specific requirements for each subplot."""
     phases = ['init', 'max', 'end']
-    colors = ['blue', 'orange', 'green']
+    colors = ['blue', 'green', 'white','#9a0200' ]
     labels = ['Init', 'Max', 'End']
     
     # Create figure layout
@@ -355,13 +355,13 @@ def plot_reach_trajectories_with_video(hand, pellet, indices, video_path, save_p
         
         if i == 0:
             # Plot 1: Add pellet and hand positions
-            pellet_point = ax.scatter(pellet['x']['init'], pellet['y']['init'], 
-                                     color='red', s=100, edgecolors='black', zorder=3, marker='*')
+            # pellet_point = ax.scatter(pellet['x']['init'], pellet['y']['init'], 
+            #                          color='red', s=100, edgecolors='black', zorder=3, marker='*')
             
             # Add to legend only once
             if i == 0:
-                handles.append(pellet_point)
-                labels_list.append('Pellet')
+                # handles.append(pellet_point)
+                # labels_list.append('Pellet')
                 handles.append(init_hand)
                 labels_list.append(f'Hand {labels[0]}')
             
@@ -372,14 +372,14 @@ def plot_reach_trajectories_with_video(hand, pellet, indices, video_path, save_p
             y_smooth = smooth_trajectory(hand['full_y']['init_to_max'])
             
             traj_line = ax.plot(x_smooth, y_smooth, 
-                               color='cyan', linewidth=2, zorder=2)
+                               color=colors[3], linewidth=2, zorder=2)
             
-            if 'Hand Trajectory' not in labels_list:
+            if 'Trajectory' not in labels_list:
                 handles.append(traj_line[0])
-                labels_list.append('Hand Trajectory')
+                labels_list.append('Trajectory')
             
-            ax.scatter(pellet['x']['max'], pellet['y']['max'], 
-                      color='red', s=100, edgecolors='black', zorder=3, marker='*')
+            # ax.scatter(pellet['x']['max'], pellet['y']['max'], 
+            #           color='red', s=100, edgecolors='black', zorder=3, marker='*')
             
             # Also show hand at max for this plot
             max_hand = ax.scatter(hand['x']['max'], hand['y']['max'], 
@@ -394,10 +394,10 @@ def plot_reach_trajectories_with_video(hand, pellet, indices, video_path, save_p
             y_smooth = smooth_trajectory(hand['full_y']['full'])
             
             ax.plot(x_smooth, y_smooth, 
-                   color='cyan', linewidth=2, zorder=2)
+                   color=colors[3], linewidth=2, zorder=2)
             
-            ax.scatter(pellet['x']['end'], pellet['y']['end'], 
-                      color='red', s=100, edgecolors='black', zorder=3, marker='*')
+            # ax.scatter(pellet['x']['end'], pellet['y']['end'], 
+            #           color='red', s=100, edgecolors='black', zorder=3, marker='*')
             # Also show hand at max for this plot
             max_hand = ax.scatter(hand['x']['max'], hand['y']['max'], 
                                color=colors[1], s=100, edgecolors='black', zorder=4)
