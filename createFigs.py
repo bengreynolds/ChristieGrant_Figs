@@ -8,7 +8,7 @@ import cv2
 from scipy.signal import savgol_filter
 from matplotlib.lines import Line2D
 
-def extract_indices(curated_path, reachndx=6):
+def extract_indices(curated_path, reachndx=20):
     """Extract frame indices from the curated data file."""
     curated_data = pd.read_excel(curated_path)
     row = curated_data.iloc[reachndx]
@@ -162,61 +162,154 @@ def smooth_trajectory(trajectory, window_length=11, polyorder=3):
     return savgol_filter(trajectory, window_length, polyorder)
 
 def plot_3d_hand_trajectories(data, save_path):
-    """Plot 3D hand trajectories with visible axes and consistent line colors."""
+    """Plot 3D hand trajectories without axes or text labels, filtering by z-value criteria and y-value distribution."""
     succ_trajectories, fail_trajectories = data
     
-    fig = plt.figure(figsize=(10, 8))
+    # First filter by z-value criteria
+    z_filtered_succ = []
+    for traj in succ_trajectories:
+        z_start = traj[0, 2]  # z-value of start point
+        if 10 < z_start < 15:
+            z_filtered_succ.append(traj)
+    
+    z_filtered_fail = []
+    for traj in fail_trajectories:
+        z_start = traj[0, 2]  # z-value of start point
+        if 10 < z_start < 15:
+            z_filtered_fail.append(traj)
+    
+    # Collect all starting y-values for bell curve analysis
+    all_y_start_values = []
+    for traj in z_filtered_succ + z_filtered_fail:
+        all_y_start_values.append(traj[0, 1])  # y-value of start point
+    
+
+    
+    # Calculate the middle 65% range for y-values
+    y_values_sorted = np.sort(all_y_start_values)
+    lower_percentile = 17.5 # (100-65)/2 = 17.5
+    upper_percentile = 82.5  # 100 - 17.5 = 82.5
+    
+    lower_bound = np.percentile(y_values_sorted, lower_percentile)
+    upper_bound = np.percentile(y_values_sorted, upper_percentile)
+    
+    # Further filter trajectories to only include those with y-values in the middle 65%
+    y_filtered_succ = []
+    for traj in z_filtered_succ:
+        y_start = traj[0, 1]
+        if lower_bound <= y_start <= upper_bound:
+            y_filtered_succ.append(traj)
+    
+    y_filtered_fail = []
+    for traj in z_filtered_fail:
+        y_start = traj[0, 1]
+        if lower_bound <= y_start <= upper_bound:
+            y_filtered_fail.append(traj)
+    
+    # Create the 3D plot with filtered trajectories
+    fig = plt.figure(figsize=(10, 8), facecolor='white')
     ax = fig.add_subplot(111, projection='3d')
     
-    # Create custom legend handles for start, success end, and fail end points
-    legend_handles = [
-        Line2D([0], [0], marker='o', color='w', label='Start Point',
-               markerfacecolor='blue', markersize=8, markeredgecolor='black'),
-        Line2D([0], [0], marker='o', color='w', label='Success End Point',
-               markerfacecolor='green', markersize=8, markeredgecolor='black'),
-        Line2D([0], [0], marker='o', color='w', label='Fail End Point',
-               markerfacecolor='red', markersize=8, markeredgecolor='black')
+    # Set white background for the entire figure
+    ax.set_facecolor('white')
+    
+    # Plot success trajectories - same line color for all
+    for traj in y_filtered_succ:
+        # Use x values from data instead of frame numbers
+        x_values = traj[:, 0]
+        y_values = traj[:, 1]
+        z_values = traj[:, 2]
+        
+        # Apply smoothing to each dimension
+        x_smooth = smooth_trajectory(x_values)
+        y_smooth = smooth_trajectory(y_values)
+        z_smooth = smooth_trajectory(z_values)
+        
+        # Plot the line in the same neutral color for all trajectories
+        ax.plot(x_smooth, y_smooth, z_smooth, color='gray', alpha=0.7, zorder=1)
+                
+        # Mark the starting point with a small blue dot with white outline
+        ax.scatter(x_smooth[0], y_smooth[0], z_smooth[0], color='blue', s=30, zorder=2, edgecolors='white', linewidths=1)
+        
+        # Mark the end point with a small green dot for successful reaches with white outline
+        ax.scatter(x_smooth[-1], y_smooth[-1], z_smooth[-1], color='green', s=30, zorder=3, edgecolors='#01a049', linewidths=1)
+    
+    # Plot fail trajectories - same line color as success trajectories
+    # Plot fail trajectories - same line color as success trajectories, but bring failures to front
+    for traj in y_filtered_fail:
+        # Use x values from data instead of frame numbers
+        x_values = traj[:, 0]
+        y_values = traj[:, 1]
+        z_values = traj[:, 2]
+        
+        # Apply smoothing to each dimension
+        x_smooth = smooth_trajectory(x_values)
+        y_smooth = smooth_trajectory(y_values)
+        z_smooth = smooth_trajectory(z_values)
+        
+        # Plot the line in the same neutral color for all trajectories, but with higher zorder
+        ax.plot(x_smooth, y_smooth, z_smooth, color='gray', alpha=0.7, zorder=1)
+                
+        # Mark the starting point with a small blue dot, higher zorder
+        ax.scatter(x_smooth[0], y_smooth[0], z_smooth[0], color='blue', s=30, zorder=4, edgecolors='white', linewidths=1)
+        
+        # Mark the end point with a small red dot for failed reaches, higher zorder
+        ax.scatter(x_smooth[-1], y_smooth[-1], z_smooth[-1], color='red', s=30, zorder=5, edgecolors='#980002', linewidths=1)
+    
+    # Remove axes and labels
+    ax.set_axis_off()
+    
+    # Set zlim to maintain orientation and view angle for consistency
+    ax.set_zlim(ax.get_zlim()[::-1])
+    
+    # Zoom out by increasing the axis limits by 30%
+    x_min, x_max = ax.get_xlim()
+    y_min, y_max = ax.get_ylim()
+    z_min, z_max = ax.get_zlim()
+    
+    x_range = x_max - x_min
+    y_range = y_max - y_min
+    z_range = z_max - z_min
+    
+    ax.set_xlim(x_min - 0.15*x_range, x_max + 0.15*x_range)
+    ax.set_ylim(y_min - 0.15*y_range, y_max + 0.15*y_range)
+    ax.set_zlim(z_min - 0.15*z_range, z_max + 0.15*z_range)
+    
+    # Set view angle
+    ax.view_init(elev=15, azim=15)
+    
+    # Legend is needed to identify points
+    legend_elements = [
+        plt.Line2D([0], [0], marker='o', color='w', markerfacecolor='blue', markersize=6, label='Start Point'),
+        plt.Line2D([0], [0], marker='o', color='w', markerfacecolor='green', markersize=6, label='Success End Point'),
+        plt.Line2D([0], [0], marker='o', color='w', markerfacecolor='red', markersize=6, label='Fail End Point')
     ]
     
-    def plot_trajectories(ax, trajectories, start_color, end_color, end_label_color):
-        """
-        Plot a list of 3D trajectories on the given axes, marking start and end points with labels.
-        """
-        for tndx, traj in enumerate(trajectories):
-            x_values, y_values, z_values = traj[:, 0], traj[:, 1], traj[:, 2]
-            x_smooth = smooth_trajectory(x_values)
-            y_smooth = smooth_trajectory(y_values)
-            z_smooth = smooth_trajectory(z_values)
-            ax.plot(x_smooth, y_smooth, z_smooth, color='gray', alpha=0.7)
-            # Start point
-            ax.scatter(x_smooth[0], y_smooth[0], z_smooth[0], color=start_color, s=30, zorder=5)
-            # End point
-            ax.scatter(x_smooth[-1], y_smooth[-1], z_smooth[-1], color=end_color, s=30, zorder=5)
-            ax.text(x_smooth[-1], y_smooth[-1], z_smooth[-1],
-                    f'{tndx}',
-                    size=12, zorder=6, color=end_label_color, ha='right', va='top')
-
-    # Plot success trajectories (end: green)
-    plot_trajectories(ax, succ_trajectories, start_color='blue', end_color='green', end_label_color='green')
-    # Plot fail trajectories (end: red)
-    plot_trajectories(ax, fail_trajectories, start_color='blue', end_color='red', end_label_color='red')
-    
-    # Set visible axes and labels
-    ax.set_xlabel('X position')
-    ax.set_ylabel('Y position')
-    ax.set_zlabel('Z position')
-    #invert z-axis to match the original code's orientation
-    ax.set_zlim(ax.get_zlim()[::-1])
-    # View angle to be lower and more towards y-position
-    ax.view_init(elev=0, azim=15)
-    
-    #add legend handles to the plot
-    ax.legend(handles=legend_handles, loc='upper left', fontsize=10)
-    
+    # Create smaller legend in top right with tight bbox
+    legend = ax.legend(handles=legend_elements, 
+                      loc='upper right',
+                      fontsize=7,
+                      markerscale=0.8,
+                      framealpha=0.9,
+                      handlelength=1.0,
+                      handletextpad=0.5,
+                      borderpad=0.3,
+                      labelspacing=0.4,
+                      bbox_to_anchor=(0.85, 0.525))
     
     plt.tight_layout()
-    plt.savefig(save_path, dpi=300)
+    # Save with white background (not transparent)
+    plt.savefig(save_path, dpi=300, facecolor='white')
     plt.close()
+    
+    # Return the number of trajectories in each category for reporting
+    return {
+        'total_trajectories': len(succ_trajectories) + len(fail_trajectories),
+        'z_filtered': len(z_filtered_succ) + len(z_filtered_fail),
+        'final_trajectories': len(y_filtered_succ) + len(y_filtered_fail),
+        'success_trajectories': len(y_filtered_succ),
+        'fail_trajectories': len(y_filtered_fail)
+    }
 
 def plot_reach_trajectories_with_video(hand, pellet, indices, video_path, save_path):
     """Plot reach trajectories overlaid on video frames with specific requirements for each subplot."""
