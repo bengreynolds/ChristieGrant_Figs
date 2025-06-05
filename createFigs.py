@@ -182,7 +182,7 @@ def plot_3d_hand_trajectories(data, save_path):
         """
         Plot a list of 3D trajectories on the given axes, marking start and end points with labels.
         """
-        for traj in trajectories:
+        for tndx, traj in enumerate(trajectories):
             x_values, y_values, z_values = traj[:, 0], traj[:, 1], traj[:, 2]
             x_smooth = smooth_trajectory(x_values)
             y_smooth = smooth_trajectory(y_values)
@@ -190,14 +190,11 @@ def plot_3d_hand_trajectories(data, save_path):
             ax.plot(x_smooth, y_smooth, z_smooth, color='gray', alpha=0.7)
             # Start point
             ax.scatter(x_smooth[0], y_smooth[0], z_smooth[0], color=start_color, s=30, zorder=5)
-            ax.text(x_smooth[0], y_smooth[0], z_smooth[0],
-                    f'({x_smooth[0]:.1f},{y_smooth[0]:.1f},{z_smooth[0]:.1f})',
-                    size=4, zorder=6, color=start_color, ha='left', va='bottom')
             # End point
             ax.scatter(x_smooth[-1], y_smooth[-1], z_smooth[-1], color=end_color, s=30, zorder=5)
             ax.text(x_smooth[-1], y_smooth[-1], z_smooth[-1],
-                    f'({x_smooth[-1]:.1f},{y_smooth[-1]:.1f},{z_smooth[-1]:.1f})',
-                    size=4, zorder=6, color=end_label_color, ha='right', va='top')
+                    f'{tndx}',
+                    size=12, zorder=6, color=end_label_color, ha='right', va='top')
 
     # Plot success trajectories (end: green)
     plot_trajectories(ax, succ_trajectories, start_color='blue', end_color='green', end_label_color='green')
@@ -215,6 +212,7 @@ def plot_3d_hand_trajectories(data, save_path):
     
     #add legend handles to the plot
     ax.legend(handles=legend_handles, loc='upper left', fontsize=10)
+    
     
     plt.tight_layout()
     plt.savefig(save_path, dpi=300)
@@ -336,6 +334,16 @@ def main():
     data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_sideCam-0000_264DLC_resnet50_Reach2PDec5shuffle1_1030000.h5"
     curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20230913_christie2P_session007_ChristieGrantFigures.xlsx"
     save_path = r"Z:\PHYS\ChristieLab\Data\BR\Lab-Projects\ChristieGrant_Figs"
+    
+    vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_sideCam-0000.mp4"
+    data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_filt_data.h5"
+    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_sideCam-0000DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
+    curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20241010_christie2P_session001_ChristieGrantFigures.xlsx"
+    
+    vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_sideCam-0000.mp4"
+    data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_filt_data.h5"
+    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_sideCam-0000DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
+    curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20241021_christie2P_session003_ChristieGrantFigures.xlsx"
     
     # Extract indices from curated data
     indices = extract_indices(curated_path)
