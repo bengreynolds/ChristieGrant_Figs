@@ -5,6 +5,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import proj3d
 import cv2
+from scipy.signal import savgol_filter
 
 def extract_indices(curated_path, reachndx=6):
     """Extract frame indices from the curated data file."""
@@ -125,6 +126,32 @@ def get_3d_trajectories(data, curated_path, is_dlc=False, scorer=None):
     
     return succ_trajectories, fail_trajectories
 
+def smooth_trajectory(trajectory, window_length=11, polyorder=3):
+    """Apply Savitzky-Golay filter to smooth trajectories.
+    
+    Args:
+        trajectory: Array of trajectory points to smooth
+        window_length: Length of the filter window (must be odd number)
+        polyorder: Order of the polynomial used for filtering
+        
+    Returns:
+        Smoothed trajectory data
+    """
+    # Ensure window length is odd
+    if window_length % 2 == 0:
+        window_length += 1
+    
+    # Check if we have enough points to apply the filter
+    if len(trajectory) < window_length:
+        # If trajectory is too short, use a smaller window or return original
+        if len(trajectory) > 3:
+            window_length = len(trajectory) - 2 if len(trajectory) % 2 == 1 else len(trajectory) - 1
+            polyorder = min(polyorder, window_length - 1)
+            return savgol_filter(trajectory, window_length, polyorder)
+        return trajectory
+    
+    return savgol_filter(trajectory, window_length, polyorder)
+
 def plot_3d_hand_trajectories(data, save_path):
     """Plot 3D hand trajectories with hidden axes and orientation in legend."""
     succ_trajectories, fail_trajectories = data
@@ -132,16 +159,40 @@ def plot_3d_hand_trajectories(data, save_path):
     fig = plt.figure(figsize=(10, 8))
     ax = fig.add_subplot(111, projection='3d')
     
-    # Plot success and fail trajectories
+    # Plot success and fail trajectories with smoothing applied
     for traj in succ_trajectories:
         x = np.arange(len(traj))
-        ax.plot(x, traj[:, 0], traj[:, 1], color='green', alpha=0.7, 
+        # Apply smoothing to both dimensions
+        y_smooth = smooth_trajectory(traj[:, 0])
+        z_smooth = smooth_trajectory(traj[:, 1])
+        
+        ax.plot(x, y_smooth, z_smooth, color='green', alpha=0.7, 
                 label='Success' if 'Success' not in ax.get_legend_handles_labels()[1] else "")
+                
+        # Mark the initial hand position for the first trajectory
+        if traj is succ_trajectories[0]:
+            ax.scatter(x[0], y_smooth[0], z_smooth[0], color='blue', s=100, 
+                      edgecolors='black', zorder=5, label='Hand Init')
+            # Mark the max reach position
+            ax.scatter(x[-1], y_smooth[-1], z_smooth[-1], color='orange', s=100, 
+                      edgecolors='black', zorder=5, label='Hand Max')
     
     for traj in fail_trajectories:
         x = np.arange(len(traj))
-        ax.plot(x, traj[:, 0], traj[:, 1], color='red', alpha=0.7, 
+        # Apply smoothing to both dimensions
+        y_smooth = smooth_trajectory(traj[:, 0])
+        z_smooth = smooth_trajectory(traj[:, 1])
+        
+        ax.plot(x, y_smooth, z_smooth, color='red', alpha=0.7, 
                 label='Fail' if 'Fail' not in ax.get_legend_handles_labels()[1] else "")
+                
+        # Mark the initial hand position for the first trajectory
+        if traj is fail_trajectories[0]:
+            ax.scatter(x[0], y_smooth[0], z_smooth[0], color='blue', s=100, 
+                      edgecolors='black', zorder=5)
+            # Mark the max reach position 
+            ax.scatter(x[-1], y_smooth[-1], z_smooth[-1], color='orange', s=100, 
+                      edgecolors='black', zorder=5)
     
     # Hide axes and add orientation indicators in legend
     ax.set_axis_off()
@@ -194,48 +245,65 @@ def plot_reach_trajectories_with_video(hand, pellet, indices, video_path, save_p
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         ax.imshow(frame_rgb)
         
-        # Plot 1: No trajectory, only init positions
+        # For all plots: Always show hand position at init
+        init_hand = ax.scatter(hand['x']['init'], hand['y']['init'], 
+                         color=colors[0], s=100, edgecolors='black', zorder=4)
+        
         if i == 0:
+            # Plot 1: Add pellet and hand positions
             pellet_point = ax.scatter(pellet['x']['init'], pellet['y']['init'], 
                                      color='red', s=100, edgecolors='black', zorder=3, marker='*')
-            hand_point = ax.scatter(hand['x']['init'], hand['y']['init'], 
-                                   color=colors[0], s=100, edgecolors='black', zorder=4)
             
-            # Add to legend
-            handles.append(pellet_point)
-            labels_list.append('Pellet')
-            handles.append(hand_point)
-            labels_list.append(f'Hand {labels[0]}')
+            # Add to legend only once
+            if i == 0:
+                handles.append(pellet_point)
+                labels_list.append('Pellet')
+                handles.append(init_hand)
+                labels_list.append(f'Hand {labels[0]}')
             
         # Plot 2: Trajectory from init to max, positions at max
         elif i == 1:
-            traj_line = ax.plot(hand['full_x']['init_to_max'], hand['full_y']['init_to_max'], 
+            # Apply smoothing to trajectory
+            x_smooth = smooth_trajectory(hand['full_x']['init_to_max'])
+            y_smooth = smooth_trajectory(hand['full_y']['init_to_max'])
+            
+            traj_line = ax.plot(x_smooth, y_smooth, 
                                color='cyan', linewidth=2, zorder=2)
-            handles.append(traj_line[0])
-            labels_list.append('Hand Trajectory (Init to Max)')
+            
+            if 'Hand Trajectory' not in labels_list:
+                handles.append(traj_line[0])
+                labels_list.append('Hand Trajectory')
             
             ax.scatter(pellet['x']['max'], pellet['y']['max'], 
                       color='red', s=100, edgecolors='black', zorder=3, marker='*')
             
-            hand_point = ax.scatter(hand['x']['max'], hand['y']['max'], 
-                                   color=colors[1], s=100, edgecolors='black', zorder=4)
-            
-            handles.append(hand_point)
+            # Also show hand at max for this plot
+            max_hand = ax.scatter(hand['x']['max'], hand['y']['max'], 
+                               color=colors[1], s=100, edgecolors='black', zorder=4)
+            handles.append(max_hand)
             labels_list.append(f'Hand {labels[1]}')
             
         # Plot 3: Trajectory from init to end, positions at end
         elif i == 2:
-            ax.plot(hand['full_x']['full'], hand['full_y']['full'], 
+            # Apply smoothing to trajectory
+            x_smooth = smooth_trajectory(hand['full_x']['full'])
+            y_smooth = smooth_trajectory(hand['full_y']['full'])
+            
+            ax.plot(x_smooth, y_smooth, 
                    color='cyan', linewidth=2, zorder=2)
             
             ax.scatter(pellet['x']['end'], pellet['y']['end'], 
                       color='red', s=100, edgecolors='black', zorder=3, marker='*')
+            # Also show hand at max for this plot
+            max_hand = ax.scatter(hand['x']['max'], hand['y']['max'], 
+                               color=colors[1], s=100, edgecolors='black', zorder=4)
             
             hand_point = ax.scatter(hand['x']['end'], hand['y']['end'], 
                                    color=colors[2], s=100, edgecolors='black', zorder=4)
             
-            handles.append(hand_point)
-            labels_list.append(f'Hand {labels[2]}')
+            if f'Hand {labels[2]}' not in labels_list:
+                handles.append(hand_point)
+                labels_list.append(f'Hand {labels[2]}')
         
         ax.set_title(f'Reach {labels[i]} (Frame {idx})')
         ax.axis('off')
