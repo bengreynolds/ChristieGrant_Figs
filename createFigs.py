@@ -339,6 +339,11 @@ def plot_3d_hand_trajectories(data, save_path):
     plt.tight_layout()
     # Save with white background (not transparent)
     plt.savefig(save_path, dpi=300, facecolor='white')
+    
+    # Also save as SVG for vector graphics
+    svg_save_path = save_path.replace('.png', '.svg')
+    plt.savefig(svg_save_path, format='svg', facecolor='white')
+    
     plt.close()
     
     # Return the number of trajectories in each category for reporting
