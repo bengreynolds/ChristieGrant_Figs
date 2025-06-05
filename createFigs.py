@@ -81,6 +81,30 @@ def extract_trajectories(data_path, curated_path, type='threefig', reachndx = 1)
                 'max': data[scorer]['Pellet']['y'].values[max_idx],
                 'end': data[scorer]['Pellet']['y'].values[end_idx]
             }
+            
+            # Also create full trajectory arrays for more complex line plotting
+            pellet_full_trajectory_y = {
+                'init_to_max': data[scorer]['Pellet']['x'].values[init_idx:max_idx+1],
+                'max_to_end': data[scorer]['Pellet']['x'].values[max_idx:end_idx+1],
+                'full': data[scorer]['Pellet']['x'].values[init_idx:end_idx+1]
+            }
+            pellet_full_trajectory_z = {
+                'init_to_max': data[scorer]['Pellet']['y'].values[init_idx:max_idx+1],
+                'max_to_end': data[scorer]['Pellet']['y'].values[max_idx:end_idx+1],
+                'full': data[scorer]['Pellet']['y'].values[init_idx:end_idx+1]
+            }
+            
+            # Create the same structure for hand trajectories
+            hand_full_trajectory_y = {
+                'init_to_max': x2keep[init_idx:max_idx+1],
+                'max_to_end': x2keep[max_idx:end_idx+1],
+                'full': x2keep[init_idx:end_idx+1]
+            }
+            hand_full_trajectory_z = {
+                'init_to_max': y2keep[init_idx:max_idx+1],
+                'max_to_end': y2keep[max_idx:end_idx+1],
+                'full': y2keep[init_idx:end_idx+1]
+            }
               
         else:
             # Regular format: data[bodypart][coordinate]
@@ -141,72 +165,72 @@ def extract_trajectories(data_path, curated_path, type='threefig', reachndx = 1)
         return [succ_trajectories, fail_trajectories]
 
 
-#create function to create a 3 figures one with reach init, one at reach max, one at reach end (hand trajectories plotted, and hand and pellet labeled for all) 
-def plot_reach_trajectories(data, save_path):
-    """
-    Plots hand positions at reach init, max, and end for a single trial.
-    Hand trajectory is shown across all figures with a single legend below.
+# #create function to create a 3 figures one with reach init, one at reach max, one at reach end (hand trajectories plotted, and hand and pellet labeled for all) 
+# def plot_reach_trajectories(data, save_path):
+#     """
+#     Plots hand positions at reach init, max, and end for a single trial.
+#     Hand trajectory is shown across all figures with a single legend below.
 
-    Parameters:
-    - data: List containing trajectory data
-    - save_path: Path to save the figures.
-    """
-    # Create a figure with a bit more space at the bottom for the legend
-    fig = plt.figure(figsize=(15, 6))
-    gs = fig.add_gridspec(2, 3, height_ratios=[20, 1])
-    axs = [fig.add_subplot(gs[0, i]) for i in range(3)]
-    legend_ax = fig.add_subplot(gs[1, :])
-    legend_ax.axis('off')  # Hide the legend axis
+#     Parameters:
+#     - data: List containing trajectory data
+#     - save_path: Path to save the figures.
+#     """
+#     # Create a figure with a bit more space at the bottom for the legend
+#     fig = plt.figure(figsize=(15, 6))
+#     gs = fig.add_gridspec(2, 3, height_ratios=[20, 1])
+#     axs = [fig.add_subplot(gs[0, i]) for i in range(3)]
+#     legend_ax = fig.add_subplot(gs[1, :])
+#     legend_ax.axis('off')  # Hide the legend axis
     
-    phases = ['init', 'max', 'end']
-    colors = ['blue', 'orange', 'green']
-    labels = ['Init', 'Max', 'End']
+#     phases = ['init', 'max', 'end']
+#     colors = ['blue', 'orange', 'green']
+#     labels = ['Init', 'Max', 'End']
 
-    # Extract data
-    trajectoryy, trajectoryz, pellet_trajectoryy, pellet_trajectoryz, frame_indices = data
+#     # Extract data
+#     trajectoryy, trajectoryz, pellet_trajectoryy, pellet_trajectoryz, frame_indices = data
     
-    # Collect all hand points for trajectory
-    hand_points = [(trajectoryy[ph], trajectoryz[ph]) for ph in phases]
+#     # Collect all hand points for trajectory
+#     hand_points = [(trajectoryy[ph], trajectoryz[ph]) for ph in phases]
     
-    # Create empty handles and labels for the combined legend
-    handles, labels_list = [], []
+#     # Create empty handles and labels for the combined legend
+#     handles, labels_list = [], []
 
-    for i, phase in enumerate(phases):
-        ax = axs[i]
-        y = trajectoryy[phase]
-        z = trajectoryz[phase]
+#     for i, phase in enumerate(phases):
+#         ax = axs[i]
+#         y = trajectoryy[phase]
+#         z = trajectoryz[phase]
         
-        # Plot hand point
-        h = ax.scatter(y, z, color=colors[i], s=100, zorder=3)
+#         # Plot hand point
+#         h = ax.scatter(y, z, color=colors[i], s=100, zorder=3)
         
-        # Add this handle and label to our collection
-        handles.append(h)
-        labels_list.append(f'Hand {labels[i]}')
+#         # Add this handle and label to our collection
+#         handles.append(h)
+#         labels_list.append(f'Hand {labels[i]}')
         
-        # Draw full hand trajectory on all plots
-        traj_line = ax.plot([pt[0] for pt in hand_points], [pt[1] for pt in hand_points], 
-                           color='cyan', linewidth=2, zorder=2)
+#         # Draw full hand trajectory on all plots
+#         traj_line = ax.plot([pt[0] for pt in hand_points], [pt[1] for pt in hand_points], 
+#                            color='cyan', linewidth=2, zorder=2)
         
-        # Add trajectory to legend only on the first plot
-        if i == 0:
-            handles.append(traj_line[0])
-            labels_list.append('Hand Trajectory')
+#         # Add trajectory to legend only on the first plot
+#         if i == 0:
+#             handles.append(traj_line[0])
+#             labels_list.append('Hand Trajectory')
         
-        ax.set_title(f'Reach {phase.capitalize()}')
-        ax.axis('off')  # Hide the axes
+#         ax.set_title(f'Reach {phase.capitalize()}')
+#         ax.axis('off')  # Hide the axes
 
-    # Add the combined legend below all plots
-    legend_ax.legend(handles, labels_list, loc='center', ncol=len(handles), fontsize=12)
+#     # Add the combined legend below all plots
+#     legend_ax.legend(handles, labels_list, loc='center', ncol=len(handles), fontsize=12)
 
-    plt.tight_layout()
-    plt.savefig(save_path)
-    plt.close()
+#     plt.tight_layout()
+#     plt.savefig(save_path)
+#     plt.close()
     
 #function to create 3D plot of hand trajectories for all reaches within a session
 def plot_3d_hand_trajectories(data, save_path):
     """
-    Plots 2D hand trajectories (Y vs Z) for successful and failed reaches.
-    Instead of standard axes, shows direction indicators with small arrows.
+    Plots 3D hand trajectories for successful and failed reaches.
+    No visible axes, only orientation shown in legend.
 
     Parameters:
     - data: [succ_trajectories, fail_trajectories], each a list of 2D arrays (N x 2: y, z)
@@ -214,68 +238,56 @@ def plot_3d_hand_trajectories(data, save_path):
     """
     succ_trajectories, fail_trajectories = data
     
-    # Create figure with a light gray background
+    # Create a 3D figure
     fig = plt.figure(figsize=(10, 8))
-    ax = fig.add_subplot(111)
+    ax = fig.add_subplot(111, projection='3d')
     
-    # Plot trajectories
+    # Plot trajectories in 3D
+    # Since our data is 2D (y, z), we'll add a fake x dimension for 3D visualization
     for traj in succ_trajectories:
-        ax.plot(traj[:, 0], traj[:, 1], color='green', alpha=0.5, 
+        # Create a synthetic x dimension as the index (trajectory progression)
+        x = np.arange(len(traj))
+        ax.plot(x, traj[:, 0], traj[:, 1], color='green', alpha=0.7, 
                 label='Success' if 'Success' not in ax.get_legend_handles_labels()[1] else "")
+    
     for traj in fail_trajectories:
-        ax.plot(traj[:, 0], traj[:, 1], color='red', alpha=0.5, 
+        x = np.arange(len(traj))
+        ax.plot(x, traj[:, 0], traj[:, 1], color='red', alpha=0.7, 
                 label='Fail' if 'Fail' not in ax.get_legend_handles_labels()[1] else "")
 
-    # Turn off axes
-    ax.axis('off')
+    # Hide all axes
+    ax.set_axis_off()
     
-    # Get the current axis limits to determine direction arrow placement
-    x_min, x_max = ax.get_xlim()
-    y_min, y_max = ax.get_ylim()
+    # Add an orientation indicator in the legend instead
+    # Create dummy plots for the legend
+    x_dummy = ax.plot([0, 1], [0, 0], [0, 0], 'r-', alpha=0.7, label='X: Time (frames)')
+    y_dummy = ax.plot([0, 0], [0, 1], [0, 0], 'g-', alpha=0.7, label='Y: Y position')
+    z_dummy = ax.plot([0, 0], [0, 0], [0, 1], 'b-', alpha=0.7, label='Z: Z position')
     
-    # Calculate arrow starting points at bottom left corner
-    arrow_start_x = x_min + (x_max - x_min) * 0.05
-    arrow_start_y = y_min + (y_max - y_min) * 0.05
+    # Set the viewing angle
+    ax.view_init(elev=30, azim=45)
     
-    # Calculate arrow lengths (about 10% of the axis range)
-    arrow_length_x = (x_max - x_min) * 0.1
-    arrow_length_y = (y_max - y_min) * 0.1
-    
-    # Draw direction arrows
-    ax.arrow(arrow_start_x, arrow_start_y, arrow_length_x, 0, 
-             head_width=arrow_length_y*0.5, head_length=arrow_length_x*0.2, 
-             fc='black', ec='black')
-    ax.arrow(arrow_start_x, arrow_start_y, 0, arrow_length_y, 
-             head_width=arrow_length_x*0.5, head_length=arrow_length_y*0.2, 
-             fc='black', ec='black')
-    
-    # Add text labels for axes
-    ax.text(arrow_start_x + arrow_length_x * 1.1, arrow_start_y, 'Y', 
-            fontsize=12, ha='center', va='center')
-    ax.text(arrow_start_x, arrow_start_y + arrow_length_y * 1.1, 'Z', 
-            fontsize=12, ha='center', va='center')
-    
-    # Add a title and legend
-    ax.set_title('Hand Trajectories')
+    # Add legend with orientation info
     ax.legend(loc='upper right')
     
     plt.tight_layout()
-    plt.savefig(save_path)
+    plt.savefig(save_path, dpi=300)
     plt.close()
 
 
-def plot_reach_trajectories_with_video(hand_y, hand_z, pellet_y, pellet_z, frame_indices, video_path, save_path):
+def plot_reach_trajectories_with_video(hand_y, hand_z, pellet_y, pellet_z, frame_indices, video_path, save_path, hand_full_y, hand_full_z, pellet_full_y, pellet_full_z):
     """
-    Plots hand positions at reach init, max, and end for a single trial, overlayed on video frames.
-    Video frames are shown as the background, axes are hidden, and hand trajectory is shown across all figures.
+    Plots hand positions with specific requirements for each plot:
+    Plot 1: No trajectory, only pellet and hand label at init index
+    Plot 2: Trajectory from init to max, with pellet/hand positions at max index
+    Plot 3: Trajectory from init to end, with pellet/hand positions at end index
+    
+    Video frames are shown as the background, axes are hidden.
     A single legend is displayed below all figures.
     """
     phases = ['init', 'max', 'end']
     colors = ['blue', 'orange', 'green']
     labels = ['Init', 'Max', 'End']
-
-    # Collect all hand points for trajectory
-    hand_points = [(hand_y[ph], hand_z[ph]) for ph in phases]
     
     # Create a figure with a bit more space at the bottom for the legend
     fig = plt.figure(figsize=(18, 7))
@@ -309,26 +321,56 @@ def plot_reach_trajectories_with_video(hand_y, hand_z, pellet_y, pellet_z, frame
         # Display frame
         ax.imshow(frame_rgb)
         
-        # Overlay hand points
-        h = ax.scatter(hand_y[phase], hand_z[phase], color=colors[i], s=100, 
-                      edgecolors='black', zorder=3)
-        
-        # Add this handle and label to our collection
+        # Plot 1: No trajectory, only init positions
         if i == 0:
-            handles.append(h)
-            labels_list.append(f'Hand {labels[i]}')
-        else:
-            handles.append(h)
-            labels_list.append(f'Hand {labels[i]}')
-        
-        # Draw full hand trajectory on all plots
-        traj_line = ax.plot([pt[0] for pt in hand_points], [pt[1] for pt in hand_points], 
-                           color='cyan', linewidth=2, zorder=2)
-        
-        # Add trajectory to legend only on the first plot
-        if i == 0:
+            # Add pellet at init position
+            pellet_init = ax.scatter(pellet_y['init'], pellet_z['init'], color='red', s=100,
+                                    edgecolors='black', zorder=3, marker='*')
+            # Add hand at init position
+            hand_init = ax.scatter(hand_y['init'], hand_z['init'], color=colors[0], s=100, 
+                                  edgecolors='black', zorder=4)
+            
+            # Add to legend
+            handles.append(pellet_init)
+            labels_list.append('Pellet')
+            handles.append(hand_init)
+            labels_list.append(f'Hand {labels[0]}')
+            
+        # Plot 2: Trajectory from init to max, positions at max
+        elif i == 1:
+            # Draw trajectory from init to max
+            traj_line = ax.plot(hand_full_y['init_to_max'], hand_full_z['init_to_max'], 
+                               color='cyan', linewidth=2, zorder=2)
             handles.append(traj_line[0])
-            labels_list.append('Hand Trajectory')
+            labels_list.append('Hand Trajectory (Init to Max)')
+            
+            # Add pellet at max position
+            pellet_max = ax.scatter(pellet_y['max'], pellet_z['max'], color='red', s=100,
+                                   edgecolors='black', zorder=3, marker='*')
+            
+            # Add hand at max position
+            hand_max = ax.scatter(hand_y['max'], hand_z['max'], color=colors[1], s=100, 
+                                 edgecolors='black', zorder=4)
+            
+            handles.append(hand_max)
+            labels_list.append(f'Hand {labels[1]}')
+            
+        # Plot 3: Trajectory from init to end, positions at end
+        elif i == 2:
+            # Draw trajectory from init to end
+            traj_line = ax.plot(hand_full_y['full'], hand_full_z['full'], 
+                               color='cyan', linewidth=2, zorder=2)
+            
+            # Add pellet at end position
+            pellet_end = ax.scatter(pellet_y['end'], pellet_z['end'], color='red', s=100,
+                                   edgecolors='black', zorder=3, marker='*')
+            
+            # Add hand at end position
+            hand_end = ax.scatter(hand_y['end'], hand_z['end'], color=colors[2], s=100, 
+                                 edgecolors='black', zorder=4)
+            
+            handles.append(hand_end)
+            labels_list.append(f'Hand {labels[2]}')
         
         ax.set_title(f'Reach {labels[i]} (Frame {idx})')
         ax.axis('off')  # Hide axes for clean overlay
@@ -351,19 +393,65 @@ curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20230
 save_path = r"Z:\PHYS\ChristieLab\Data\BR\Lab-Projects\ChristieGrant_Figs"
 
 # Extract trajectories - using data_path_mm for 3D plots
-threefig_trajectory_mm = extract_trajectories(data_path_mm, curated_path, type='threefig')
 succ_fail_trajectories = extract_trajectories(data_path_mm, curated_path, type='3d')
 
 # Extract trajectories - using data_path_pixels for video overlay
 threefig_trajectory_pixels = extract_trajectories(data_path_pixels, curated_path, type='threefig')
 
-# Plot and save the figures
-plot_reach_trajectories(threefig_trajectory_mm, os.path.join(save_path, 'reach_trajectories.png'))
-plot_3d_hand_trajectories(succ_fail_trajectories, os.path.join(save_path, '3d_successful_reaches.png'))
-
 # Extract components from threefig_trajectory_pixels for the video overlay plot
 hand_y, hand_z, pellet_y, pellet_z, frame_indices = threefig_trajectory_pixels
 
+# Create full trajectory arrays directly from data
+data = pd.read_hdf(data_path_pixels)
+scorer = data.columns.levels[0][0]  # Get scorer name
+init_idx = frame_indices['init']
+max_idx = frame_indices['max']
+end_idx = frame_indices['end']
+
+# Extract hand trajectory data
+bpInDf = data.columns.get_level_values(1)
+all_categories = ['SdH_Flat', 'SdH_Spread', 'SdH_Grab', 'FtH_Reach', 'FtH_Grasp']
+likelihood_array = np.empty((len(data), len(all_categories)), dtype=np.float64)
+y_array = np.empty((len(data), len(all_categories)), dtype=np.float64)
+x_array = np.empty((len(data), len(all_categories)), dtype=np.float64)
+for cndx, cat in enumerate(all_categories):
+    likelihood_array[:,cndx] = data[scorer][cat]['likelihood'].values
+    x_array[:,cndx] = data[scorer][cat]['x'].values
+    y_array[:,cndx] = data[scorer][cat]['y'].values
+col_index = np.argmax(likelihood_array, axis=1)
+row_index = np.arange(len(data))
+x2keep = x_array[row_index, col_index]
+y2keep = y_array[row_index, col_index]
+
+# Create the hand full trajectory dictionaries
+hand_full_trajectory_y = {
+    'init_to_max': x2keep[init_idx:max_idx+1],
+    'max_to_end': x2keep[max_idx:end_idx+1],
+    'full': x2keep[init_idx:end_idx+1]
+}
+hand_full_trajectory_z = {
+    'init_to_max': y2keep[init_idx:max_idx+1],
+    'max_to_end': y2keep[max_idx:end_idx+1],
+    'full': y2keep[init_idx:end_idx+1]
+}
+
+# Create the pellet full trajectory dictionaries
+pellet_full_trajectory_y = {
+    'init_to_max': data[scorer]['Pellet']['x'].values[init_idx:max_idx+1],
+    'max_to_end': data[scorer]['Pellet']['x'].values[max_idx:end_idx+1],
+    'full': data[scorer]['Pellet']['x'].values[init_idx:end_idx+1]
+}
+pellet_full_trajectory_z = {
+    'init_to_max': data[scorer]['Pellet']['y'].values[init_idx:max_idx+1],
+    'max_to_end': data[scorer]['Pellet']['y'].values[max_idx:end_idx+1],
+    'full': data[scorer]['Pellet']['y'].values[init_idx:end_idx+1]
+}
+
 # Create the video-overlayed plot
 plot_reach_trajectories_with_video(hand_y, hand_z, pellet_y, pellet_z, frame_indices, 
-                                   vid_path, os.path.join(save_path, 'reach_trajectories_video.png'))
+                                   vid_path, os.path.join(save_path, 'reach_trajectories_video.png'), 
+                                   hand_full_trajectory_y, hand_full_trajectory_z, 
+                                   pellet_full_trajectory_y, pellet_full_trajectory_z)
+
+# Create the 3D plot
+plot_3d_hand_trajectories(succ_fail_trajectories, os.path.join(save_path, '3d_successful_reaches.png'))
