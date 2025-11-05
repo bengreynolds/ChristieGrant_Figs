@@ -1,0 +1,360 @@
+# Script to plot R_Hand trajectories for reach-training grant
+import os
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from mpl_toolkits.mplot3d import Axes3D
+
+def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None):
+    """
+    Plot individual R_Hand trajectories in 3D based on curated data indices.
+    
+    Parameters:
+    - data_paths_mm: Path to HDF5 file or list of paths for multiple sessions
+    - curated_paths: Path to Excel file or list of paths for multiple sessions
+    - end_var: 'max' to stop at reachMax, 'end' to stop at reachEnd
+    - save_dir: Directory to save the plot (optional)
+    - tag: Custom tag for filename, if None uses session IDs
+    """
+    # Handle single or multiple sessions
+    if isinstance(data_paths_mm, str):
+        data_paths_mm = [data_paths_mm]
+        curated_paths = [curated_paths]
+    
+    # Extract session IDs from file paths
+    session_ids = []
+    for path in data_paths_mm:
+        # Extract session ID from filename (assumes format with session ID before _filtered3D.h5)
+        filename = os.path.basename(path)
+        session_id = filename.replace('_filtered3D.h5', '')
+        session_ids.append(session_id)
+    
+    # Create filename
+    if tag is not None:
+        filename_base = tag
+    else:
+        filename_base = '_'.join(session_ids) if len(session_ids) > 1 else session_ids[0]
+    
+    # Create 3D plot
+    fig = plt.figure(figsize=(12, 8))
+    ax = fig.add_subplot(111, projection='3d')
+    
+    # Color mapping for behaviors
+    behavior_colors = {
+        'dropped': 'red',
+        'grabbed': 'green', 
+        'missed': 'purple'
+    }
+    
+    # Collect all valid start frames from all sessions
+    all_valid_start_frames = []
+    
+    # Process each session
+    for session_idx, (data_path_mm, curated_path) in enumerate(zip(data_paths_mm, curated_paths)):
+        # Load data for this session
+        data_mm = pd.read_hdf(data_path_mm)
+        curated_data = pd.read_excel(curated_path)
+        
+        # Get valid start frames for this session
+        for idx, row in curated_data.iterrows():
+            init_frame = int(row['reachInit'])
+            final_frame = int(row['reachMax']) if end_var == 'max' else int(row['reachEnd'])
+            if init_frame < len(data_mm) and final_frame < len(data_mm) and init_frame <= final_frame:
+                all_valid_start_frames.append(init_frame)
+    
+    # Create colormap for start frames
+    if all_valid_start_frames:
+        # Get unique start frames and sort them
+        unique_start_frames = sorted(list(set(all_valid_start_frames)))
+        num_unique = len(unique_start_frames)
+        
+        # Create color map for each unique start frame
+        colors = plt.cm.viridis(np.linspace(0, 1, num_unique))
+        
+        # Create mapping from start frame to color
+        frame_to_color = {frame: colors[i] for i, frame in enumerate(unique_start_frames)}
+        
+        def get_frame_color(frame):
+            return frame_to_color.get(frame, 'blue')
+    
+    # Plot trajectories from all sessions
+    for session_idx, (data_path_mm, curated_path) in enumerate(zip(data_paths_mm, curated_paths)):
+        # Load data for this session
+        data_mm = pd.read_hdf(data_path_mm)
+        curated_data = pd.read_excel(curated_path)
+        
+        # Plot each trajectory
+        for idx, row in curated_data.iterrows():
+            init_frame = int(row['reachInit'])
+            max_frame = int(row['reachMax'])
+            end_frame = int(row['reachEnd'])
+            behavior = row['behaviors']
+            
+            # Determine end point based on end_var
+            if end_var == 'max':
+                final_frame = max_frame
+            else:  # end_var == 'end'
+                final_frame = end_frame
+            
+            # Check if frame indices are valid
+            if init_frame >= len(data_mm) or final_frame >= len(data_mm) or init_frame > final_frame:
+                print(f"Skipping invalid trajectory {idx}: init={init_frame}, final={final_frame}, data_len={len(data_mm)}")
+                continue
+            
+            # Extract R_Hand coordinates
+            x_coords = data_mm['R_Hand']['x'].values[init_frame:final_frame+1]
+            y_coords = data_mm['R_Hand']['y'].values[init_frame:final_frame+1]
+            z_coords = data_mm['R_Hand']['z'].values[init_frame:final_frame+1]
+            
+            # Skip if no data points
+            if len(x_coords) == 0:
+                print(f"Skipping empty trajectory {idx}")
+                continue
+            
+            # Plot trajectory line with color based on start frame
+            line_color = get_frame_color(init_frame) if all_valid_start_frames else 'blue'
+            ax.plot(x_coords, y_coords, z_coords, alpha=0.7, linewidth=2, color=line_color)
+            
+            # Add colored circle at the end point based on behavior
+            end_color = behavior_colors.get(behavior, 'black')
+            ax.scatter(x_coords[-1], y_coords[-1], z_coords[-1], 
+                      c=end_color, s=100, alpha=0.8)
+    
+    # Set labels and title
+    ax.set_xlabel('X (mm)')
+    ax.set_ylabel('Y (mm)')
+    ax.set_zlabel('Z (mm)')
+    ax.set_title(f'R_Hand 3D Trajectories (ending at {end_var})')
+    
+    # Add legend for behaviors
+    behavior_legend_elements = [plt.Line2D([0], [0], marker='o', color='w', 
+                                          markerfacecolor=color, markersize=10, label=behavior)
+                               for behavior, color in behavior_colors.items()]
+    
+    # Add legend for start frame colors
+    if all_valid_start_frames:
+        frame_legend_elements = []
+        for i, start_frame in enumerate(unique_start_frames):
+            label = f"Start: {start_frame}"
+            frame_legend_elements.append(plt.Line2D([0], [0], color=colors[i], linewidth=3, label=label))
+        
+        # Create two legends
+        behavior_legend = ax.legend(handles=behavior_legend_elements, loc='upper right', title='End Point (Behavior)')
+        frame_legend = ax.legend(handles=frame_legend_elements, loc='upper left', title='Line Color (Start Frame)')
+        ax.add_artist(behavior_legend)  # Keep both legends
+    else:
+        ax.legend(handles=behavior_legend_elements)
+    
+    # Save if directory provided
+    if save_dir:
+        save_path = os.path.join(save_dir, f'{filename_base}_3d_trajectories_{end_var}.png')
+        plt.savefig(save_path, dpi=300, bbox_inches='tight')
+    
+    plt.show()
+
+def plot_rhand_trajectory_2d_zy(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None):
+    """
+    Plot individual R_Hand trajectories in 2D (Z vs Y) based on curated data indices.
+    
+    Parameters:
+    - data_paths_mm: Path to HDF5 file or list of paths for multiple sessions
+    - curated_paths: Path to Excel file or list of paths for multiple sessions
+    - end_var: 'max' to stop at reachMax, 'end' to stop at reachEnd
+    - save_dir: Directory to save the plot (optional)
+    - tag: Custom tag for filename, if None uses session IDs
+    """
+    # Handle single or multiple sessions
+    if isinstance(data_paths_mm, str):
+        data_paths_mm = [data_paths_mm]
+        curated_paths = [curated_paths]
+    
+    # Extract session IDs from file paths
+    session_ids = []
+    for path in data_paths_mm:
+        # Extract session ID from filename (assumes format with session ID before _filtered3D.h5)
+        filename = os.path.basename(path)
+        session_id = filename.replace('_filtered3D.h5', '')
+        session_ids.append(session_id)
+    
+    # Create filename
+    if tag is not None:
+        filename_base = tag
+    else:
+        filename_base = '_'.join(session_ids) if len(session_ids) > 1 else session_ids[0]
+    
+    # Create 2D plot
+    fig, ax = plt.subplots(figsize=(10, 8))
+    
+    # Color mapping for behaviors
+    behavior_colors = {
+        'dropped': 'red',
+        'grabbed': 'green',
+        'missed': 'purple'
+    }
+    
+    # Collect all valid start frames from all sessions
+    all_valid_start_frames = []
+    
+    # Process each session
+    for session_idx, (data_path_mm, curated_path) in enumerate(zip(data_paths_mm, curated_paths)):
+        # Load data for this session
+        data_mm = pd.read_hdf(data_path_mm)
+        curated_data = pd.read_excel(curated_path)
+        
+        # Get valid start frames for this session
+        for idx, row in curated_data.iterrows():
+            init_frame = int(row['reachInit'])
+            final_frame = int(row['reachMax']) if end_var == 'max' else int(row['reachEnd'])
+            if init_frame < len(data_mm) and final_frame < len(data_mm) and init_frame <= final_frame:
+                all_valid_start_frames.append(init_frame)
+    
+    # Create colormap for start frames
+    if all_valid_start_frames:
+        # Get unique start frames and sort them
+        unique_start_frames = sorted(list(set(all_valid_start_frames)))
+        num_unique = len(unique_start_frames)
+        
+        # Create color map for each unique start frame
+        colors = plt.cm.viridis(np.linspace(0, 1, num_unique))
+        
+        # Create mapping from start frame to color
+        frame_to_color = {frame: colors[i] for i, frame in enumerate(unique_start_frames)}
+        
+        def get_frame_color(frame):
+            return frame_to_color.get(frame, 'blue')
+    
+    # Plot trajectories from all sessions
+    for session_idx, (data_path_mm, curated_path) in enumerate(zip(data_paths_mm, curated_paths)):
+        # Load data for this session
+        data_mm = pd.read_hdf(data_path_mm)
+        curated_data = pd.read_excel(curated_path)
+        
+        # Plot each trajectory
+        for idx, row in curated_data.iterrows():
+            init_frame = int(row['reachInit'])
+            max_frame = int(row['reachMax'])
+            end_frame = int(row['reachEnd'])
+            behavior = row['behaviors']
+            
+            # Determine end point based on end_var
+            if end_var == 'max':
+                final_frame = max_frame
+            else:  # end_var == 'end'
+                final_frame = end_frame
+            
+            # Check if frame indices are valid
+            if init_frame >= len(data_mm) or final_frame >= len(data_mm) or init_frame > final_frame:
+                print(f"Skipping invalid trajectory {idx}: init={init_frame}, final={final_frame}, data_len={len(data_mm)}")
+                continue
+            
+            # Extract R_Hand Y and Z coordinates
+            y_coords = data_mm['R_Hand']['y'].values[init_frame:final_frame+1]
+            z_coords = data_mm['R_Hand']['z'].values[init_frame:final_frame+1]
+            
+            # Skip if no data points
+            if len(y_coords) == 0:
+                print(f"Skipping empty trajectory {idx}")
+                continue
+            
+            # Plot trajectory line with color based on start frame
+            line_color = get_frame_color(init_frame) if all_valid_start_frames else 'blue'
+            ax.plot(y_coords, z_coords, alpha=0.7, linewidth=2, color=line_color)
+            
+            # Add colored circle at the end point based on behavior
+            end_color = behavior_colors.get(behavior, 'black')
+            ax.scatter(y_coords[-1], z_coords[-1], 
+                      c=end_color, s=100, alpha=0.8)
+    
+    # Set labels and title
+    ax.set_xlabel('Y (mm)')
+    ax.set_ylabel('Z (mm)')
+    ax.set_title(f'R_Hand 2D Trajectories - Z vs Y (ending at {end_var})')
+    
+    # Add legend for behaviors
+    behavior_legend_elements = [plt.Line2D([0], [0], marker='o', color='w', 
+                                          markerfacecolor=color, markersize=10, label=behavior)
+                               for behavior, color in behavior_colors.items()]
+    
+    # Add legend for start frame colors
+    if all_valid_start_frames:
+        frame_legend_elements = []
+        for i, start_frame in enumerate(unique_start_frames):
+            label = f"Start: {start_frame}"
+            frame_legend_elements.append(plt.Line2D([0], [0], color=colors[i], linewidth=3, label=label))
+        
+        # Create two legends
+        behavior_legend = ax.legend(handles=behavior_legend_elements, loc='upper right', title='End Point (Behavior)')
+        frame_legend = ax.legend(handles=frame_legend_elements, loc='upper left', title='Line Color (Start Frame)')
+        ax.add_artist(behavior_legend)  # Keep both legends
+    else:
+        ax.legend(handles=behavior_legend_elements)
+    
+    # Add grid
+    ax.grid(True, alpha=0.3)
+    
+    # Save if directory provided
+    if save_dir:
+        save_path = os.path.join(save_dir, f'{filename_base}_2d_zy_trajectories_{end_var}.png')
+        plt.savefig(save_path, dpi=300, bbox_inches='tight')
+    
+    plt.show()
+
+def main():
+    """
+    Example usage of the plotting functions.
+    """
+    # Single session example
+    data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_filtered3D.h5"
+    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251023_christielab09_session002_michelle-fixed-cam.xlsx"
+    save_dir = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam"
+    
+    # Create plots for single session
+    plot_rhand_trajectory_3d(
+        data_paths_mm=data_path_mm,
+        curated_paths=curated_path,
+        end_var='max',
+        save_dir=save_dir
+    )
+    
+    plot_rhand_trajectory_3d(
+        data_paths_mm=data_path_mm,
+        curated_paths=curated_path,
+        end_var='end',
+        save_dir=save_dir
+    )
+    
+    plot_rhand_trajectory_2d_zy(
+        data_paths_mm=data_path_mm,
+        curated_paths=curated_path,
+        end_var='max',
+        save_dir=save_dir
+    )
+    
+    plot_rhand_trajectory_2d_zy(
+        data_paths_mm=data_path_mm,
+        curated_paths=curated_path,
+        end_var='end',
+        save_dir=save_dir
+    )
+    
+    data_paths_mm = [
+        r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_filtered3D.h5",
+        r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251024\christielab09\session003\20251024_christielab09_session003_filtered3D.h5"
+    ]
+    curated_paths = [
+        r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251023_christielab09_session002_michelle-fixed-cam.xlsx",
+        r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251024_christielab09_session003_michelle-fixed-cam.xlsx"
+    ]
+    
+    # Plot multiple sessions with custom tag
+    plot_rhand_trajectory_3d(
+        data_paths_mm=data_paths_mm,
+        curated_paths=curated_paths,
+        end_var='max',
+        save_dir=save_dir,
+        tag='multi_session_comparison'
+    )
+    
+
+if __name__ == "__main__":
+    main()

@@ -109,6 +109,7 @@ def get_3d_trajectories(data, curated_path, is_dlc=False, scorer=None):
     for _, row in curated_data.iterrows():
         if row['behaviors'] not in ['grabbed', 'dropped']:
             continue
+        print(f"Processing reach: {row['behaviors']} at index {row['reachInit']} to {row['reachMax']}")
         
         init_idx = row['reachInit']
         max_idx = row['reachMax']
@@ -132,7 +133,8 @@ def get_3d_trajectories(data, curated_path, is_dlc=False, scorer=None):
             succ_trajectories.append(trajectory)
         else:  # 'dropped'
             fail_trajectories.append(trajectory)
-    
+    print(f"Total successful trajectories: {len(succ_trajectories)}")
+    print(f"Total failed trajectories: {len(fail_trajectories)}")
     return succ_trajectories, fail_trajectories
 
 def smooth_trajectory(trajectory, window_length=11, polyorder=3):
@@ -178,6 +180,10 @@ def plot_3d_hand_trajectories(data, save_path):
         if 10 < z_start < 15:
             z_filtered_fail.append(traj)
     
+    #redefine to prevent filtering
+    z_filtered_succ = succ_trajectories
+    z_filtered_fail = fail_trajectories
+    
     # Collect all starting y-values for bell curve analysis
     all_y_start_values = []
     for traj in z_filtered_succ + z_filtered_fail:
@@ -187,8 +193,8 @@ def plot_3d_hand_trajectories(data, save_path):
     
     # Calculate the middle 65% range for y-values
     y_values_sorted = np.sort(all_y_start_values)
-    lower_percentile = 17.5 # (100-65)/2 = 17.5
-    upper_percentile = 82.5  # 100 - 17.5 = 82.5
+    lower_percentile = 0 # (100-65)/2 = 17.5
+    upper_percentile = 100  # 100 - 17.5 = 82.5
     
     lower_bound = np.percentile(y_values_sorted, lower_percentile)
     upper_bound = np.percentile(y_values_sorted, upper_percentile)
@@ -485,8 +491,20 @@ def main():
     curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20241021_christie2P_session003_ChristieGrantFigures.xlsx"
     id = '20241021_christie2P_session003'
     
+    vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20240808\christie2P\session004\20240808_christie2P_session004_sideCam-0000_264.mp4"
+    data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20240808\christie2P\session004\20240808_christie2P_session004_filt_data.h5"
+    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20240808\christie2P\session004\20240808_christie2P_session004_sideCam-0000_264DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
+    curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20240808_christie2P_session004_ChristieGrantFigures.xlsx"
+    id = '20240808_christie2P_session004'
+    
+    vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_left.mp4"
+    data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_filtered3D.h5"
+    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_filtered3D.h5"
+    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251023_christielab09_session002_michelle-fixed-cam.xlsx"
+    id = '20251023_christielab09_session002'
+
     # Extract indices from curated data
-    reach_ndx = 34  # Example reach index, can be adjusted
+    reach_ndx = 2  # Example reach index, can be adjusted
     indices = extract_indices(curated_path, reachndx=reach_ndx)
     
     # Process 3D plot data (mm data)
