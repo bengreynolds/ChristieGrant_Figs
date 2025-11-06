@@ -4,8 +4,89 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
+from scipy import interpolate
+from scipy.ndimage import gaussian_filter1d
 
-def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None, bare=False):
+def smooth_trajectory(x_coords, y_coords, z_coords, interp_points=100, sigma=2.0):
+    """
+    Smooth trajectory by interpolating and applying Gaussian filter.
+    
+    Parameters:
+    - x_coords, y_coords, z_coords: Original trajectory coordinates
+    - interp_points: Number of points for interpolation
+    - sigma: Standard deviation for Gaussian filter (smoothing strength)
+    
+    Returns:
+    - Smoothed x, y, z coordinates
+    """
+    if len(x_coords) < 3:  # Need at least 3 points for interpolation
+        return x_coords, y_coords, z_coords
+    
+    # Create parameter t for interpolation (0 to 1)
+    t_original = np.linspace(0, 1, len(x_coords))
+    t_interp = np.linspace(0, 1, interp_points)
+    
+    try:
+        # Interpolate each coordinate
+        f_x = interpolate.interp1d(t_original, x_coords, kind='cubic', bounds_error=False, fill_value='extrapolate')
+        f_y = interpolate.interp1d(t_original, y_coords, kind='cubic', bounds_error=False, fill_value='extrapolate')
+        f_z = interpolate.interp1d(t_original, z_coords, kind='cubic', bounds_error=False, fill_value='extrapolate')
+        
+        # Get interpolated coordinates
+        x_interp = f_x(t_interp)
+        y_interp = f_y(t_interp)
+        z_interp = f_z(t_interp)
+        
+        # Apply Gaussian smoothing
+        x_smooth = gaussian_filter1d(x_interp, sigma=sigma)
+        y_smooth = gaussian_filter1d(y_interp, sigma=sigma)
+        z_smooth = gaussian_filter1d(z_interp, sigma=sigma)
+        
+        return x_smooth, y_smooth, z_smooth
+        
+    except Exception as e:
+        print(f"Smoothing failed, using original data: {e}")
+        return x_coords, y_coords, z_coords
+
+def smooth_trajectory_2d(x_coords, z_coords, interp_points=100, sigma=2.0):
+    """
+    Smooth 2D trajectory by interpolating and applying Gaussian filter.
+    
+    Parameters:
+    - x_coords, z_coords: Original trajectory coordinates  
+    - interp_points: Number of points for interpolation
+    - sigma: Standard deviation for Gaussian filter (smoothing strength)
+    
+    Returns:
+    - Smoothed x, z coordinates
+    """
+    if len(x_coords) < 3:  # Need at least 3 points for interpolation
+        return x_coords, z_coords
+    
+    # Create parameter t for interpolation (0 to 1)
+    t_original = np.linspace(0, 1, len(x_coords))
+    t_interp = np.linspace(0, 1, interp_points)
+    
+    try:
+        # Interpolate each coordinate
+        f_x = interpolate.interp1d(t_original, x_coords, kind='cubic', bounds_error=False, fill_value='extrapolate')
+        f_z = interpolate.interp1d(t_original, z_coords, kind='cubic', bounds_error=False, fill_value='extrapolate')
+        
+        # Get interpolated coordinates
+        x_interp = f_x(t_interp)
+        z_interp = f_z(t_interp)
+        
+        # Apply Gaussian smoothing
+        x_smooth = gaussian_filter1d(x_interp, sigma=sigma)
+        z_smooth = gaussian_filter1d(z_interp, sigma=sigma)
+        
+        return x_smooth, z_smooth
+        
+    except Exception as e:
+        print(f"2D Smoothing failed, using original data: {e}")
+        return x_coords, z_coords
+
+def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None, bare=False, interactive=False, smooth=False):
     """
     Plot individual R_Hand trajectories in 3D based on curated data indices.
     
@@ -16,6 +97,8 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
     - save_dir: Directory to save the plot (optional)
     - tag: Custom tag for filename, if None uses session IDs
     - bare: If True, hide grid/axes and show coordinate arrows at origin
+    - interactive: If True, enable trajectory selection and deletion
+    - smooth: If True, apply interpolation and smoothing to trajectories
     """
     # Handle single or multiple sessions
     if isinstance(data_paths_mm, str):
@@ -46,6 +129,12 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
         'grabbed': 'green', 
         'missed': 'purple'
     }
+    
+    # Storage for interactive mode
+    if interactive:
+        trajectory_data = []  # Store trajectory info for interaction
+        line_objects = []     # Store line objects for manipulation
+        selected_trajectories = set()  # Track selected trajectories
     
     # Collect all valid start frames from all sessions
     all_valid_start_frames = []
@@ -112,8 +201,24 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
                 print(f"Skipping empty trajectory {idx}")
                 continue
             
+            # Apply smoothing if requested
+            if smooth:
+                x_coords, y_coords, z_coords = smooth_trajectory(x_coords, y_coords, z_coords)
+            
             # Plot trajectory line in gray
-            ax.plot(x_coords, y_coords, z_coords, alpha=0.7, linewidth=2, color='gray')
+            line = ax.plot(x_coords, y_coords, z_coords, alpha=0.7, linewidth=2, color='gray')[0]
+            
+            # Store trajectory data for interactive mode
+            if interactive:
+                trajectory_data.append({
+                    'session_idx': session_idx,
+                    'row_idx': idx,
+                    'init_frame': init_frame,
+                    'final_frame': final_frame,
+                    'behavior': behavior,
+                    'coords': (x_coords, y_coords, z_coords)
+                })
+                line_objects.append(line)
             
             # Add colored circle at the end point based on behavior
             end_color = behavior_colors.get(behavior, 'black')
@@ -205,6 +310,94 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
         else:
             ax.legend(handles=behavior_legend_elements)
     
+    # Add interactive functionality
+    if interactive:
+        def on_click(event):
+            """Handle mouse clicks to select/deselect trajectories"""
+            if event.inaxes != ax:
+                return
+            
+            # Find closest trajectory to click point
+            min_dist = float('inf')
+            closest_idx = -1
+            
+            for i, (line, traj_data) in enumerate(zip(line_objects, trajectory_data)):
+                if line.get_visible():  # Only consider visible trajectories
+                    x_coords, y_coords, z_coords = traj_data['coords']
+                    
+                    # Simplified approach: use 2D projection (ignore Z for click detection)
+                    # Calculate distance from click to trajectory points in X-Y plane
+                    distances = np.sqrt((x_coords - event.xdata)**2 + (y_coords - event.ydata)**2)
+                    min_traj_dist = np.min(distances)
+                    
+                    if min_traj_dist < min_dist:
+                        min_dist = min_traj_dist
+                        closest_idx = i
+            
+            # Toggle selection if trajectory found within reasonable distance
+            x_range = xlims[1] - xlims[0]
+            y_range = ylims[1] - ylims[0]
+            threshold = max(x_range, y_range) * 0.8  # 80% of the larger axis range
+            if closest_idx >= 0 and min_dist < threshold:
+                if closest_idx in selected_trajectories:
+                    # Deselect - change back to gray
+                    selected_trajectories.remove(closest_idx)
+                    line_objects[closest_idx].set_color('gray')
+                    line_objects[closest_idx].set_linewidth(2)
+                    # Remove text label for this trajectory
+                    for txt in ax.texts[:]:
+                        if hasattr(txt, 'trajectory_id') and txt.trajectory_id == closest_idx:
+                            txt.remove()
+                else:
+                    # Select - highlight in red
+                    selected_trajectories.add(closest_idx)
+                    line_objects[closest_idx].set_color('red')
+                    line_objects[closest_idx].set_linewidth(4)
+                    # Add start frame text label at end point
+                    traj_data = trajectory_data[closest_idx]
+                    x_coords, y_coords, z_coords = traj_data['coords']
+                    start_frame = traj_data['init_frame']
+                    txt = ax.text(x_coords[-1], y_coords[-1], z_coords[-1], f' {start_frame}', 
+                                 fontsize=10, color='red', fontweight='bold')
+                    txt.trajectory_id = closest_idx  # Store trajectory ID for removal
+                
+                plt.draw()
+                print(f"Trajectory {closest_idx}: {'Selected' if closest_idx in selected_trajectories else 'Deselected'}")
+            else:
+                print(f"No trajectory found near click (closest distance: {min_dist:.1f} data units)")
+        
+        def on_key(event):
+            """Handle key presses for trajectory deletion"""
+            if event.key == 'd' and selected_trajectories:
+                # Delete selected trajectories
+                for idx in sorted(selected_trajectories, reverse=True):
+                    line_objects[idx].set_visible(False)
+                    print(f"Deleted trajectory {idx}")
+                
+                selected_trajectories.clear()
+                plt.draw()
+                print(f"Deleted {len(selected_trajectories)} trajectories. Press 'r' to reset.")
+            
+            elif event.key == 'r':
+                # Reset all trajectories to visible
+                for line in line_objects:
+                    line.set_visible(True)
+                    line.set_color('gray')
+                    line.set_linewidth(2)
+                selected_trajectories.clear()
+                plt.draw()
+                print("Reset all trajectories to visible")
+        
+        # Connect event handlers
+        fig.canvas.mpl_connect('button_press_event', on_click)
+        fig.canvas.mpl_connect('key_press_event', on_key)
+        
+        # Add instructions
+        if not bare:
+            ax.text2D(0.02, 0.98, "Interactive Mode:\nClick: Select/Deselect trajectory\nD: Delete selected\nR: Reset all\nESC: Deselect all", 
+                     transform=ax.transAxes, fontsize=10, verticalalignment='top',
+                     bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
+    
     # Save if directory provided
     if save_dir:
         save_path = os.path.join(save_dir, f'{filename_base}_3d_trajectories_{end_var}.png')
@@ -212,7 +405,7 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
     
     plt.show()
 
-def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None, bare=False):
+def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None, bare=False, interactive=False, smooth=False):
     """
     Plot individual R_Hand trajectories in 2D (Z vs X) based on curated data indices.
     
@@ -223,6 +416,8 @@ def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', sav
     - save_dir: Directory to save the plot (optional)
     - tag: Custom tag for filename, if None uses session IDs
     - bare: If True, hide grid/axes and show coordinate arrows at origin
+    - interactive: If True, enable trajectory selection and deletion
+    - smooth: If True, apply interpolation and smoothing to trajectories
     """
     # Handle single or multiple sessions
     if isinstance(data_paths_mm, str):
@@ -252,6 +447,12 @@ def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', sav
         'grabbed': 'green',
         'missed': 'purple'
     }
+    
+    # Storage for interactive mode
+    if interactive:
+        trajectory_data = []  # Store trajectory info for interaction
+        line_objects = []     # Store line objects for manipulation
+        selected_trajectories = set()  # Track selected trajectories
     
     # Collect all valid start frames from all sessions
     all_valid_start_frames = []
@@ -317,8 +518,24 @@ def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', sav
                 print(f"Skipping empty trajectory {idx}")
                 continue
             
+            # Apply smoothing if requested
+            if smooth:
+                x_coords, z_coords = smooth_trajectory_2d(x_coords, z_coords)
+            
             # Plot trajectory line in gray
-            ax.plot(x_coords, z_coords, alpha=0.7, linewidth=2, color='gray')
+            line = ax.plot(x_coords, z_coords, alpha=0.7, linewidth=2, color='gray')[0]
+            
+            # Store trajectory data for interactive mode
+            if interactive:
+                trajectory_data.append({
+                    'session_idx': session_idx,
+                    'row_idx': idx,
+                    'init_frame': init_frame,
+                    'final_frame': final_frame,
+                    'behavior': behavior,
+                    'coords': (x_coords, z_coords)
+                })
+                line_objects.append(line)
             
             # Add colored circle at the end point based on behavior
             end_color = behavior_colors.get(behavior, 'black')
@@ -402,6 +619,101 @@ def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', sav
     if not bare:
         ax.grid(True, alpha=0.3)
     
+    # Add interactive functionality
+    if interactive:
+        def on_click(event):
+            """Handle mouse clicks to select/deselect trajectories"""
+            if event.inaxes != ax or event.xdata is None or event.ydata is None:
+                return
+            
+            # Find closest trajectory to click point
+            min_dist = float('inf')
+            closest_idx = -1
+            
+            for i, (line, traj_data) in enumerate(zip(line_objects, trajectory_data)):
+                if line.get_visible():  # Only consider visible trajectories
+                    x_coords, z_coords = traj_data['coords']
+                    
+                    # Transform trajectory points to display coordinates
+                    points_2d = []
+                    for x, z in zip(x_coords, z_coords):
+                        point_display = ax.transData.transform([x, z])
+                        points_2d.append(point_display)
+                    
+                    # Get click position in display coordinates
+                    click_display = ax.transData.transform([event.xdata, event.ydata])
+                    
+                    # Calculate distance to each point in display coordinates
+                    points_2d = np.array(points_2d)
+                    distances = np.sqrt(np.sum((points_2d - click_display)**2, axis=1))
+                    min_traj_dist = np.min(distances)
+                    
+                    if min_traj_dist < min_dist:
+                        min_dist = min_traj_dist
+                        closest_idx = i
+            
+            # Toggle selection if trajectory found within reasonable distance (in pixels)
+            threshold = 100  # 100 pixels threshold for selection
+            if closest_idx >= 0 and min_dist < threshold:
+                if closest_idx in selected_trajectories:
+                    # Deselect - change back to gray
+                    selected_trajectories.remove(closest_idx)
+                    line_objects[closest_idx].set_color('gray')
+                    line_objects[closest_idx].set_linewidth(2)
+                    # Remove text label for this trajectory
+                    for txt in ax.texts[:]:
+                        if hasattr(txt, 'trajectory_id') and txt.trajectory_id == closest_idx:
+                            txt.remove()
+                else:
+                    # Select - highlight in red
+                    selected_trajectories.add(closest_idx)
+                    line_objects[closest_idx].set_color('red')
+                    line_objects[closest_idx].set_linewidth(4)
+                    # Add start frame text label at end point
+                    traj_data = trajectory_data[closest_idx]
+                    x_coords, z_coords = traj_data['coords']
+                    start_frame = traj_data['init_frame']
+                    txt = ax.text(x_coords[-1], z_coords[-1], f' {start_frame}', 
+                                 fontsize=10, color='red', fontweight='bold')
+                    txt.trajectory_id = closest_idx  # Store trajectory ID for removal
+                
+                plt.draw()
+                print(f"Trajectory {closest_idx}: {'Selected' if closest_idx in selected_trajectories else 'Deselected'}")
+            else:
+                print(f"No trajectory found near click (closest distance: {min_dist:.1f} pixels)")
+        
+        def on_key(event):
+            """Handle key presses for trajectory deletion"""
+            if event.key == 'd' and selected_trajectories:
+                # Delete selected trajectories
+                for idx in sorted(selected_trajectories, reverse=True):
+                    line_objects[idx].set_visible(False)
+                    print(f"Deleted trajectory {idx}")
+                
+                selected_trajectories.clear()
+                plt.draw()
+                print(f"Deleted {len(selected_trajectories)} trajectories. Press 'r' to reset.")
+            
+            elif event.key == 'r':
+                # Reset all trajectories to visible
+                for line in line_objects:
+                    line.set_visible(True)
+                    line.set_color('gray')
+                    line.set_linewidth(2)
+                selected_trajectories.clear()
+                plt.draw()
+                print("Reset all trajectories to visible")
+        
+        # Connect event handlers
+        fig.canvas.mpl_connect('button_press_event', on_click)
+        fig.canvas.mpl_connect('key_press_event', on_key)
+        
+        # Add instructions
+        if not bare:
+            ax.text(0.02, 0.98, "Interactive Mode:\nClick: Select/Deselect trajectory\nD: Delete selected\nR: Reset all", 
+                   transform=ax.transAxes, fontsize=10, verticalalignment='top',
+                   bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
+    
     # Save if directory provided
     if save_dir:
         save_path = os.path.join(save_dir, f'{filename_base}_2d_zx_trajectories_{end_var}.png')
@@ -422,13 +734,15 @@ def main():
     curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251106_christielab09_session001_michelle-fixed-cam.xlsx"
     save_dir = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam"
     
-    # Create plots for single session (with bare mode examples)
+    # Create plots for single session (with smoothing and interactive mode examples)
     plot_rhand_trajectory_3d(
         data_paths_mm=data_path_mm,
         curated_paths=curated_path,
         end_var='max',
         save_dir=save_dir,
-        bare=True
+        bare=True,
+        interactive=True,  # Enable interactive mode
+        smooth=True  # Enable smoothing
     )
     
     plot_rhand_trajectory_3d(
@@ -436,7 +750,9 @@ def main():
         curated_paths=curated_path,
         end_var='end',
         save_dir=save_dir,
-        bare=False  # Regular mode
+        bare=False,  # Regular mode
+        interactive=True,  # Enable interactive mode
+        smooth=False  # No smoothing for comparison
     )
     
     plot_rhand_trajectory_2d_zx(
@@ -444,7 +760,9 @@ def main():
         curated_paths=curated_path,
         end_var='max',
         save_dir=save_dir,
-        bare=True
+        bare=True,
+        interactive=True,  # Enable interactive mode
+        smooth=True  # Enable smoothing
     )
     
     plot_rhand_trajectory_2d_zx(
@@ -452,7 +770,9 @@ def main():
         curated_paths=curated_path,
         end_var='end',
         save_dir=save_dir,
-        bare=False  # Regular mode
+        bare=False,  # Regular mode
+        interactive=True,  # Enable interactive mode
+        smooth=False  # No smoothing for comparison
     )
     
     data_paths_mm = [
