@@ -152,9 +152,9 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
     
     plt.show()
 
-def plot_rhand_trajectory_2d_zy(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None):
+def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None):
     """
-    Plot individual R_Hand trajectories in 2D (Z vs Y) based on curated data indices.
+    Plot individual R_Hand trajectories in 2D (Z vs X) based on curated data indices.
     
     Parameters:
     - data_paths_mm: Path to HDF5 file or list of paths for multiple sessions
@@ -247,28 +247,28 @@ def plot_rhand_trajectory_2d_zy(data_paths_mm, curated_paths, end_var='end', sav
                 print(f"Skipping invalid trajectory {idx}: init={init_frame}, final={final_frame}, data_len={len(data_mm)}")
                 continue
             
-            # Extract R_Hand Y and Z coordinates
-            y_coords = data_mm['R_Hand']['y'].values[init_frame:final_frame+1]
+            # Extract R_Hand X and Z coordinates
+            x_coords = data_mm['R_Hand']['x'].values[init_frame:final_frame+1]
             z_coords = data_mm['R_Hand']['z'].values[init_frame:final_frame+1]
             
             # Skip if no data points
-            if len(y_coords) == 0:
+            if len(x_coords) == 0:
                 print(f"Skipping empty trajectory {idx}")
                 continue
             
             # Plot trajectory line with color based on start frame
             line_color = get_frame_color(init_frame) if all_valid_start_frames else 'blue'
-            ax.plot(y_coords, z_coords, alpha=0.7, linewidth=2, color=line_color)
+            ax.plot(x_coords, z_coords, alpha=0.7, linewidth=2, color=line_color)
             
             # Add colored circle at the end point based on behavior
             end_color = behavior_colors.get(behavior, 'black')
-            ax.scatter(y_coords[-1], z_coords[-1], 
+            ax.scatter(x_coords[-1], z_coords[-1], 
                       c=end_color, s=100, alpha=0.8)
     
     # Set labels and title
-    ax.set_xlabel('Y (mm)')
+    ax.set_xlabel('X (mm)')
     ax.set_ylabel('Z (mm)')
-    ax.set_title(f'R_Hand 2D Trajectories - Z vs Y (ending at {end_var})')
+    ax.set_title(f'R_Hand 2D Trajectories - Z vs X (ending at {end_var})')
     
     # Add legend for behaviors
     behavior_legend_elements = [plt.Line2D([0], [0], marker='o', color='w', 
@@ -294,7 +294,7 @@ def plot_rhand_trajectory_2d_zy(data_paths_mm, curated_paths, end_var='end', sav
     
     # Save if directory provided
     if save_dir:
-        save_path = os.path.join(save_dir, f'{filename_base}_2d_zy_trajectories_{end_var}.png')
+        save_path = os.path.join(save_dir, f'{filename_base}_2d_zx_trajectories_{end_var}.png')
         plt.savefig(save_path, dpi=300, bbox_inches='tight')
     
     plt.show()
@@ -303,9 +303,9 @@ def main():
     """
     Example usage of the plotting functions.
     """
-    # Single session example
-    data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_filtered3D.h5"
-    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251023_christielab09_session002_michelle-fixed-cam.xlsx"
+    # # Single session example
+    data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session004\20251105_christielab09_session004_filtered3D.h5"
+    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session004_michelle-fixed-cam.xlsx"
     save_dir = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam"
     
     # Create plots for single session
@@ -323,14 +323,14 @@ def main():
         save_dir=save_dir
     )
     
-    plot_rhand_trajectory_2d_zy(
+    plot_rhand_trajectory_2d_zx(
         data_paths_mm=data_path_mm,
         curated_paths=curated_path,
         end_var='max',
         save_dir=save_dir
     )
     
-    plot_rhand_trajectory_2d_zy(
+    plot_rhand_trajectory_2d_zx(
         data_paths_mm=data_path_mm,
         curated_paths=curated_path,
         end_var='end',
@@ -338,12 +338,12 @@ def main():
     )
     
     data_paths_mm = [
-        r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_filtered3D.h5",
-        r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251024\christielab09\session003\20251024_christielab09_session003_filtered3D.h5"
+        r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session004\20251105_christielab09_session004_filtered3D.h5",
+        r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session005\20251105_christielab09_session005_filtered3D.h5"
     ]
     curated_paths = [
-        r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251023_christielab09_session002_michelle-fixed-cam.xlsx",
-        r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251024_christielab09_session003_michelle-fixed-cam.xlsx"
+        r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session004_michelle-fixed-cam.xlsx",
+        r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session005_michelle-fixed-cam.xlsx"
     ]
     
     # Plot multiple sessions with custom tag
