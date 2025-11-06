@@ -289,6 +289,31 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
         # Z arrow (blue) - pointing down (negative direction)
         ax.quiver(arrow_x, arrow_y, arrow_z, 0, 0, -arrow_length, color='blue', arrow_length_ratio=0.1, linewidth=3)
         ax.text(arrow_x, arrow_y, arrow_z - arrow_length * 1.2, 'Z', color='blue', fontsize=12, fontweight='bold')
+        
+        # Add individual scale bars for each axis (1mm each)
+        scale_bar_length = 1  # 1 mm scale bar
+        scale_offset = arrow_length * 2.0  # Distance from arrows
+        
+        # X-direction scale bar (red) - parallel to X arrow
+        scale_x_start = arrow_x + scale_offset
+        ax.plot([scale_x_start, scale_x_start + scale_bar_length], [arrow_y, arrow_y], [arrow_z, arrow_z], 
+               color='red', linewidth=3)
+        ax.text(scale_x_start + scale_bar_length/2, arrow_y + (y_max - y_min) * 0.02, arrow_z, 
+               '1mm X', ha='center', va='bottom', fontsize=9, fontweight='bold', color='red')
+        
+        # Y-direction scale bar (green) - parallel to Y arrow
+        scale_y_start = arrow_y + scale_offset
+        ax.plot([arrow_x, arrow_x], [scale_y_start, scale_y_start + scale_bar_length], [arrow_z, arrow_z], 
+               color='green', linewidth=3)
+        ax.text(arrow_x + (x_max - x_min) * 0.02, scale_y_start + scale_bar_length/2, arrow_z, 
+               '1mm Y', ha='left', va='center', fontsize=9, fontweight='bold', color='green')
+        
+        # Z-direction scale bar (blue) - parallel to Z arrow (downward)
+        scale_z_start = arrow_z - scale_offset
+        ax.plot([arrow_x, arrow_x], [arrow_y, arrow_y], [scale_z_start, scale_z_start - scale_bar_length], 
+               color='blue', linewidth=3)
+        ax.text(arrow_x + (x_max - x_min) * 0.02, arrow_y, scale_z_start - scale_bar_length/2, 
+               '1mm Z', ha='left', va='center', fontsize=9, fontweight='bold', color='blue')
     
     # Add legend for behaviors (only if not bare mode)
     if not bare:
@@ -594,6 +619,41 @@ def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', sav
         ax.arrow(arrow_x, arrow_y, 0, -arrow_length, head_width=arrow_length*0.1, 
                 head_length=arrow_length*0.1, fc='blue', ec='blue', linewidth=3)
         ax.text(arrow_x, arrow_y - arrow_length * 1.3, 'Z', color='blue', fontsize=12, fontweight='bold', ha='center', va='center')
+        
+        # Add individual scale bars for each axis (1mm each)
+        scale_bar_length = 1  # 1 mm scale bar
+        scale_offset = arrow_length * 2.0  # Distance from arrows
+        
+        # X-direction scale bar (red) - horizontal, parallel to X arrow
+        scale_bar_x_pos = arrow_x + scale_offset
+        ax.plot([scale_bar_x_pos, scale_bar_x_pos + scale_bar_length], [arrow_y, arrow_y], 
+               color='red', linewidth=3)
+        
+        # Add end marks for X scale bar
+        tick_length = arrow_length * 0.03
+        ax.plot([scale_bar_x_pos, scale_bar_x_pos], [arrow_y - tick_length, arrow_y + tick_length], 
+               color='red', linewidth=2)
+        ax.plot([scale_bar_x_pos + scale_bar_length, scale_bar_x_pos + scale_bar_length], 
+               [arrow_y - tick_length, arrow_y + tick_length], color='red', linewidth=2)
+        
+        # X scale bar label
+        ax.text(scale_bar_x_pos + scale_bar_length/2, arrow_y + tick_length * 3, 
+               '1mm X', ha='center', va='bottom', fontsize=9, fontweight='bold', color='red')
+        
+        # Z-direction scale bar (blue) - vertical, parallel to Z arrow
+        scale_bar_z_pos = arrow_y - scale_offset
+        ax.plot([arrow_x, arrow_x], [scale_bar_z_pos, scale_bar_z_pos - scale_bar_length], 
+               color='blue', linewidth=3)
+        
+        # Add end marks for Z scale bar
+        ax.plot([arrow_x - tick_length, arrow_x + tick_length], [scale_bar_z_pos, scale_bar_z_pos], 
+               color='blue', linewidth=2)
+        ax.plot([arrow_x - tick_length, arrow_x + tick_length], 
+               [scale_bar_z_pos - scale_bar_length, scale_bar_z_pos - scale_bar_length], color='blue', linewidth=2)
+        
+        # Z scale bar label
+        ax.text(arrow_x - tick_length * 3, scale_bar_z_pos - scale_bar_length/2, 
+               '1mm Z', ha='right', va='center', fontsize=9, fontweight='bold', color='blue')
     
     # Add legend for behaviors (only if not bare mode)
     if not bare:
@@ -745,15 +805,15 @@ def main():
         smooth=True  # Enable smoothing
     )
     
-    plot_rhand_trajectory_3d(
-        data_paths_mm=data_path_mm,
-        curated_paths=curated_path,
-        end_var='end',
-        save_dir=save_dir,
-        bare=False,  # Regular mode
-        interactive=True,  # Enable interactive mode
-        smooth=False  # No smoothing for comparison
-    )
+    # plot_rhand_trajectory_3d(
+    #     data_paths_mm=data_path_mm,
+    #     curated_paths=curated_path,
+    #     end_var='end',
+    #     save_dir=save_dir,
+    #     bare=False,  # Regular mode
+    #     interactive=True,  # Enable interactive mode
+    #     smooth=False  # No smoothing for comparison
+    # )
     
     plot_rhand_trajectory_2d_zx(
         data_paths_mm=data_path_mm,
@@ -765,33 +825,33 @@ def main():
         smooth=True  # Enable smoothing
     )
     
-    plot_rhand_trajectory_2d_zx(
-        data_paths_mm=data_path_mm,
-        curated_paths=curated_path,
-        end_var='end',
-        save_dir=save_dir,
-        bare=False,  # Regular mode
-        interactive=True,  # Enable interactive mode
-        smooth=False  # No smoothing for comparison
-    )
+    # plot_rhand_trajectory_2d_zx(
+    #     data_paths_mm=data_path_mm,
+    #     curated_paths=curated_path,
+    #     end_var='end',
+    #     save_dir=save_dir,
+    #     bare=False,  # Regular mode
+    #     interactive=True,  # Enable interactive mode
+    #     smooth=False  # No smoothing for comparison
+    # )
     
-    data_paths_mm = [
-        r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session004\20251105_christielab09_session004_filtered3D.h5",
-        r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session005\20251105_christielab09_session005_filtered3D.h5"
-    ]
-    curated_paths = [
-        r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session004_michelle-fixed-cam.xlsx",
-        r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session005_michelle-fixed-cam.xlsx"
-    ]
+    # data_paths_mm = [
+    #     r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session004\20251105_christielab09_session004_filtered3D.h5",
+    #     r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session005\20251105_christielab09_session005_filtered3D.h5"
+    # ]
+    # curated_paths = [
+    #     r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session004_michelle-fixed-cam.xlsx",
+    #     r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session005_michelle-fixed-cam.xlsx"
+    # ]
     
-    # Plot multiple sessions with custom tag
-    plot_rhand_trajectory_3d(
-        data_paths_mm=data_paths_mm,
-        curated_paths=curated_paths,
-        end_var='max',
-        save_dir=save_dir,
-        tag='multi_session_comparison'
-    )
+    # # Plot multiple sessions with custom tag
+    # plot_rhand_trajectory_3d(
+    #     data_paths_mm=data_paths_mm,
+    #     curated_paths=curated_paths,
+    #     end_var='max',
+    #     save_dir=save_dir,
+    #     tag='multi_session_comparison'
+    # )
     
 
 if __name__ == "__main__":
