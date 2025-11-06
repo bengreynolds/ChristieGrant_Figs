@@ -417,6 +417,10 @@ def main():
     data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session004\20251105_christielab09_session004_filtered3D.h5"
     curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session004_michelle-fixed-cam.xlsx"
     save_dir = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam"
+    # # Single session example
+    data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_filtered3D.h5"
+    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251106_christielab09_session001_michelle-fixed-cam.xlsx"
+    save_dir = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam"
     
     # Create plots for single session (with bare mode examples)
     plot_rhand_trajectory_3d(
