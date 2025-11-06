@@ -116,39 +116,40 @@ def smooth_trajectory_savgol(trajectory, window_length=11, polyorder=3):
 
 def plot_single_reach_overlay_autotrainer(vid_path, curated_path, row_ndx, data_path_mm, pixel_data_path, save_path):
     """
-    Overlay trajectories at different points of a single reach trajectory for autotrainer data.
+    Overlay trajectories at different points of reach trajectories for autotrainer data.
     
     Args:
         vid_path: Path to video file
         curated_path: Path to curator Excel file
-        row_ndx: Row index to use from curator file
+        row_ndx: Row index or list of row indices to use from curator file
         data_path_mm: Path to H5 file with 3D mm data (autotrainer format)
         pixel_data_path: Path to pixel data file (for DLC data with hand categories) - REQUIRED
-        save_path: Path to save the output figure
+        save_path: Path to save the output figure (for single row) or directory (for multiple rows)
     """
-    # Load curator data and extract indices
+    # Load curator data
     curated_data = pd.read_excel(curated_path)
-    row = curated_data.iloc[row_ndx]
-    indices = {
-        'init': int(row['reachInit']),
-        'max': int(row['reachMax']),
-        'end': int(row['reachEnd'])
-    }
     
-    # Debug: Print frame indices being used
-    print(f"Frame indices - Init: {indices['init']}, Max: {indices['max']}, End: {indices['end']}")
+    # Handle single or multiple row indices
+    if isinstance(row_ndx, (list, tuple)):
+        row_indices = row_ndx
+        process_multiple = True
+    else:
+        row_indices = [row_ndx]
+        process_multiple = False
     
-    # Load pixel data and collapse hand categories using likelihood
+    # Load pixel data and collapse hand categories using likelihood (load once for all rows)
     data = pd.read_hdf(pixel_data_path)
     
-    # Debug: Print data structure (simplified)
-    print(f"Data columns nlevels: {data.columns.nlevels}")
-    if hasattr(data.columns, 'levels') and data.columns.nlevels > 0:
-        for i in range(data.columns.nlevels):
-            print(f"Level {i}: {list(data.columns.levels[i])}")
+    # Debug: Print data structure (simplified) - only once
+    if len(row_indices) > 0:
+        print(f"Data columns nlevels: {data.columns.nlevels}")
+        if hasattr(data.columns, 'levels') and data.columns.nlevels > 0:
+            for i in range(data.columns.nlevels):
+                print(f"Level {i}: {list(data.columns.levels[i])}")
     
     is_dlc = 'DLC' in pixel_data_path or (hasattr(data.columns, 'levels') and data.columns.nlevels > 1)
     
+    # Extract hand coordinates (do this once for all trajectories)
     if is_dlc and hasattr(data.columns, 'levels') and data.columns.nlevels > 1:
         scorer = data.columns.levels[0][0]
         
@@ -209,6 +210,37 @@ def plot_single_reach_overlay_autotrainer(vid_path, curated_path, row_ndx, data_
         x2keep = data['Hand']['x'].values
         y2keep = data['Hand']['y'].values
     
+    # Process each row index
+    for idx, current_row_idx in enumerate(row_indices):
+        print(f"\n=== Processing row {current_row_idx} ({idx+1}/{len(row_indices)}) ===")
+        
+        # Extract indices for this row
+        row = curated_data.iloc[current_row_idx]
+        indices = {
+            'init': int(row['reachInit']),
+            'max': int(row['reachMax']),
+            'end': int(row['reachEnd'])
+        }
+        
+        # Debug: Print frame indices being used
+        print(f"Frame indices - Init: {indices['init']}, Max: {indices['max']}, End: {indices['end']}")
+        
+        # Determine save path for this row
+        if process_multiple:
+            if os.path.isdir(save_path):
+                current_save_path = os.path.join(save_path, f'single_reach_overlay_row{current_row_idx}.png')
+            else:
+                # save_path is a template, add row index to filename
+                base_path, ext = os.path.splitext(save_path)
+                current_save_path = f"{base_path}_row{current_row_idx}{ext}"
+        else:
+            current_save_path = save_path
+        
+        # Create the overlay for this row
+        _create_single_overlay(vid_path, indices, x2keep, y2keep, current_save_path)
+
+def _create_single_overlay(vid_path, indices, x2keep, y2keep, save_path):
+    """Helper function to create a single overlay figure."""
     # Create figure layout
     fig, axes = plt.subplots(1, 3, figsize=(18, 6))
     
@@ -224,6 +256,9 @@ def plot_single_reach_overlay_autotrainer(vid_path, curated_path, row_ndx, data_
     
     for i, (phase, ax) in enumerate(zip(phases, axes)):
         frame_idx = indices[phase]
+        
+        # Debug: Print which frame is being processed
+        print(f"Processing {phase} phase at frame {frame_idx}")
         
         # Get and display video frame
         cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
@@ -993,17 +1028,6 @@ def main():
     
     # Create single reach overlay plot for autotrainer data
     # Note: Autotrainer data doesn't have video files, so this would need a video path
-    vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000.mp4"  # Add actual video path when available
-    pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
-    row_ndx = 2  # Example row index
-    plot_single_reach_overlay_autotrainer(
-        vid_path=vid_path,
-        curated_path=curated_path,
-        row_ndx=row_ndx,
-        data_path_mm=data_path_mm,
-        pixel_data_path=pixel_data_path,  # REQUIRED: for DLC data with hand categories
-        save_path=os.path.join(save_dir, f'single_reach_overlay_row{row_ndx}.png')
-    )
     
     # plot_rhand_trajectory_3d(
     #     data_paths_mm=data_path_mm,
@@ -1023,6 +1047,31 @@ def main():
         bare=True,
         interactive=True,  # Enable interactive mode
         smooth=True  # Enable smoothing
+    )
+    
+    vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000.mp4"  # Add actual video path when available
+    pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
+    
+    # Example: Single row processing
+    # row_ndx = 6  # Example row index
+    # plot_single_reach_overlay_autotrainer(
+    #     vid_path=vid_path,
+    #     curated_path=curated_path,
+    #     row_ndx=row_ndx,
+    #     data_path_mm=data_path_mm,
+    #     pixel_data_path=pixel_data_path,  # REQUIRED: for DLC data with hand categories
+    #     save_path=os.path.join(save_dir, f'single_reach_overlay_row{row_ndx}.png')
+    # )
+    
+    # Example: Multiple row processing
+    row_indices = [2, 4, 6]  # Process multiple rows at once
+    plot_single_reach_overlay_autotrainer(
+        vid_path=vid_path,
+        curated_path=curated_path,
+        row_ndx=row_indices,  # Pass list of row indices
+        data_path_mm=data_path_mm,
+        pixel_data_path=pixel_data_path,  # REQUIRED: for DLC data with hand categories
+        save_path=save_dir  # Save directory for multiple files
     )
     
     # plot_rhand_trajectory_2d_zx(
