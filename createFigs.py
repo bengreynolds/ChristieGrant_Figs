@@ -361,6 +361,158 @@ def plot_3d_hand_trajectories(data, save_path):
         'fail_trajectories': len(y_filtered_fail)
     }
 
+def plot_single_reach_overlay(vid_path, curated_path, row_ndx, pixel_data_path, save_path):
+    """
+    Overlay trajectories at different points of a single reach trajectory.
+    
+    Args:
+        vid_path: Path to video file
+        curated_path: Path to curator Excel file
+        row_ndx: Row index to use from curator file
+        pixel_data_path: Path to H5 file with pixel data
+        save_path: Path to save the output figure
+    """
+    # Load curator data and extract indices
+    curated_data = pd.read_excel(curated_path)
+    row = curated_data.iloc[row_ndx]
+    indices = {
+        'init': int(row['reachInit']),
+        'max': int(row['reachMax']),
+        'end': int(row['reachEnd'])
+    }
+    
+    # Load pixel data
+    data = pd.read_hdf(pixel_data_path)
+    is_dlc = 'DLC' in pixel_data_path
+    scorer = data.columns.levels[0][0] if is_dlc else None
+    
+    # Extract right hand trajectory using likelihood-based selection
+    if is_dlc:
+        # Collapse right hand categories (assuming RH_ prefix instead of SdH_/FtH_)
+        rh_categories = ['RH_Flat', 'RH_Spread', 'RH_Grab']
+        
+        # Check if RH categories exist, otherwise use the existing categories
+        available_cats = [cat for cat in rh_categories if cat in data[scorer].columns.levels[1]]
+        if not available_cats:
+            # Fall back to the existing categories if RH_ not found
+            available_cats = ['SdH_Flat', 'SdH_Spread', 'SdH_Grab', 'FtH_Reach', 'FtH_Grasp']
+            available_cats = [cat for cat in available_cats if cat in data[scorer].columns.levels[1]]
+        
+        likelihood_array = np.array([data[scorer][cat]['likelihood'].values for cat in available_cats]).T
+        x_array = np.array([data[scorer][cat]['x'].values for cat in available_cats]).T
+        y_array = np.array([data[scorer][cat]['y'].values for cat in available_cats]).T
+        
+        col_index = np.argmax(likelihood_array, axis=1)
+        row_index = np.arange(len(data))
+        x2keep = x_array[row_index, col_index]
+        y2keep = y_array[row_index, col_index]
+    else:
+        # For non-DLC data, use direct coordinates
+        x2keep = data['Hand']['x'].values
+        y2keep = data['Hand']['y'].values
+    
+    # Create figure layout
+    fig, axes = plt.subplots(1, 3, figsize=(18, 6))
+    
+    # Open video
+    cap = cv2.VideoCapture(vid_path)
+    if not cap.isOpened():
+        print(f"Error: Could not open video file {vid_path}")
+        return
+    
+    phases = ['init', 'max', 'end']
+    colors = ['blue', 'green', 'red']
+    labels = ['Init', 'Max', 'End']
+    
+    for i, (phase, ax) in enumerate(zip(phases, axes)):
+        frame_idx = indices[phase]
+        
+        # Get and display video frame
+        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+        ret, frame = cap.read()
+        if not ret:
+            print(f"Warning: Could not read frame {frame_idx} for phase {phase}")
+            ax.set_title(f"Frame {frame_idx} not found")
+            ax.axis('off')
+            continue
+        
+        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        ax.imshow(frame_rgb)
+        
+        if i == 0:
+            # First image: Single circle at hand position at reachInit
+            ax.scatter(x2keep[indices['init']], y2keep[indices['init']], 
+                      color=colors[0], s=100, edgecolors='black', zorder=4)
+            ax.set_title(f'Reach Init (Frame {frame_idx})')
+            
+        elif i == 1:
+            # Second image: Trajectory from init to max with circles at both points
+            init_to_max_x = x2keep[indices['init']:indices['max']+1]
+            init_to_max_y = y2keep[indices['init']:indices['max']+1]
+            
+            # Apply smoothing to trajectory
+            x_smooth = smooth_trajectory(init_to_max_x)
+            y_smooth = smooth_trajectory(init_to_max_y)
+            
+            # Plot trajectory
+            ax.plot(x_smooth, y_smooth, color='orange', linewidth=2, zorder=2)
+            
+            # Plot circles at init and max
+            ax.scatter(x2keep[indices['init']], y2keep[indices['init']], 
+                      color=colors[0], s=100, edgecolors='black', zorder=4)
+            ax.scatter(x2keep[indices['max']], y2keep[indices['max']], 
+                      color=colors[1], s=100, edgecolors='black', zorder=4)
+            ax.set_title(f'Reach Max (Frame {frame_idx})')
+            
+        elif i == 2:
+            # Third image: Full trajectory with all three circles
+            # Trajectory from init to max
+            init_to_max_x = x2keep[indices['init']:indices['max']+1]
+            init_to_max_y = y2keep[indices['init']:indices['max']+1]
+            x_smooth1 = smooth_trajectory(init_to_max_x)
+            y_smooth1 = smooth_trajectory(init_to_max_y)
+            ax.plot(x_smooth1, y_smooth1, color='orange', linewidth=2, zorder=2)
+            
+            # Trajectory from max to end
+            max_to_end_x = x2keep[indices['max']:indices['end']+1]
+            max_to_end_y = y2keep[indices['max']:indices['end']+1]
+            x_smooth2 = smooth_trajectory(max_to_end_x)
+            y_smooth2 = smooth_trajectory(max_to_end_y)
+            ax.plot(x_smooth2, y_smooth2, color='purple', linewidth=2, zorder=2)
+            
+            # Plot circles at all three points
+            ax.scatter(x2keep[indices['init']], y2keep[indices['init']], 
+                      color=colors[0], s=100, edgecolors='black', zorder=4)
+            ax.scatter(x2keep[indices['max']], y2keep[indices['max']], 
+                      color=colors[1], s=100, edgecolors='black', zorder=4)
+            ax.scatter(x2keep[indices['end']], y2keep[indices['end']], 
+                      color=colors[2], s=100, edgecolors='black', zorder=4)
+            ax.set_title(f'Reach End (Frame {frame_idx})')
+        
+        ax.axis('off')
+    
+    # Add legend
+    legend_elements = [
+        plt.Line2D([0], [0], marker='o', color='w', markerfacecolor='blue', 
+                  markersize=8, label='Init Point'),
+        plt.Line2D([0], [0], marker='o', color='w', markerfacecolor='green', 
+                  markersize=8, label='Max Point'),
+        plt.Line2D([0], [0], marker='o', color='w', markerfacecolor='red', 
+                  markersize=8, label='End Point'),
+        plt.Line2D([0], [0], color='orange', linewidth=2, label='Init to Max'),
+        plt.Line2D([0], [0], color='purple', linewidth=2, label='Max to End')
+    ]
+    
+    fig.legend(handles=legend_elements, loc='lower center', ncol=5, 
+              bbox_to_anchor=(0.5, -0.05), fontsize=10)
+    
+    plt.tight_layout()
+    plt.savefig(save_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    cap.release()
+    
+    print(f"Single reach overlay saved to: {save_path}")
+
 def plot_reach_trajectories_with_video(hand, pellet, indices, video_path, save_path):
     """Plot reach trajectories overlaid on video frames with specific requirements for each subplot."""
     phases = ['init', 'max', 'end']
@@ -525,6 +677,10 @@ def main():
     
     plot_reach_trajectories_with_video(hand, pellet, indices, vid_path,
                                       os.path.join(save_path, f'{id}_overlayed_reach_trajectory_row{reach_ndx-2}.png'))
+    
+    # Create single reach overlay plot
+    plot_single_reach_overlay(vid_path, curated_path, reach_ndx, data_path_pixels,
+                             os.path.join(save_path, f'{id}_single_reach_overlay_row{reach_ndx}.png'))
 
 if __name__ == "__main__":
     main()

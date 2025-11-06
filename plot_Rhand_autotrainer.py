@@ -6,6 +6,8 @@ import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 from scipy import interpolate
 from scipy.ndimage import gaussian_filter1d
+import cv2
+from scipy.signal import savgol_filter
 
 def smooth_trajectory(x_coords, y_coords, z_coords, interp_points=100, sigma=2.0):
     """
@@ -85,6 +87,229 @@ def smooth_trajectory_2d(x_coords, z_coords, interp_points=100, sigma=2.0):
     except Exception as e:
         print(f"2D Smoothing failed, using original data: {e}")
         return x_coords, z_coords
+
+def smooth_trajectory_savgol(trajectory, window_length=11, polyorder=3):
+    """Apply Savitzky-Golay filter to smooth trajectories.
+    
+    Args:
+        trajectory: Array of trajectory points to smooth
+        window_length: Length of the filter window (must be odd number)
+        polyorder: Order of the polynomial used for filtering
+        
+    Returns:
+        Smoothed trajectory data
+    """
+    # Ensure window length is odd
+    if window_length % 2 == 0:
+        window_length += 1
+    
+    # Check if we have enough points to apply the filter
+    if len(trajectory) < window_length:
+        # If trajectory is too short, use a smaller window or return original
+        if len(trajectory) > 3:
+            window_length = len(trajectory) - 2 if len(trajectory) % 2 == 1 else len(trajectory) - 1
+            polyorder = min(polyorder, window_length - 1)
+            return savgol_filter(trajectory, window_length, polyorder)
+        return trajectory
+    
+    return savgol_filter(trajectory, window_length, polyorder)
+
+def plot_single_reach_overlay_autotrainer(vid_path, curated_path, row_ndx, data_path_mm, pixel_data_path, save_path):
+    """
+    Overlay trajectories at different points of a single reach trajectory for autotrainer data.
+    
+    Args:
+        vid_path: Path to video file
+        curated_path: Path to curator Excel file
+        row_ndx: Row index to use from curator file
+        data_path_mm: Path to H5 file with 3D mm data (autotrainer format)
+        pixel_data_path: Path to pixel data file (for DLC data with hand categories) - REQUIRED
+        save_path: Path to save the output figure
+    """
+    # Load curator data and extract indices
+    curated_data = pd.read_excel(curated_path)
+    row = curated_data.iloc[row_ndx]
+    indices = {
+        'init': int(row['reachInit']),
+        'max': int(row['reachMax']),
+        'end': int(row['reachEnd'])
+    }
+    
+    # Debug: Print frame indices being used
+    print(f"Frame indices - Init: {indices['init']}, Max: {indices['max']}, End: {indices['end']}")
+    
+    # Load pixel data and collapse hand categories using likelihood
+    data = pd.read_hdf(pixel_data_path)
+    
+    # Debug: Print data structure (simplified)
+    print(f"Data columns nlevels: {data.columns.nlevels}")
+    if hasattr(data.columns, 'levels') and data.columns.nlevels > 0:
+        for i in range(data.columns.nlevels):
+            print(f"Level {i}: {list(data.columns.levels[i])}")
+    
+    is_dlc = 'DLC' in pixel_data_path or (hasattr(data.columns, 'levels') and data.columns.nlevels > 1)
+    
+    if is_dlc and hasattr(data.columns, 'levels') and data.columns.nlevels > 1:
+        scorer = data.columns.levels[0][0]
+        
+        # Check the structure - if it's 2 levels with coordinates, it might be a single bodypart
+        if data.columns.nlevels == 2 and 'likelihood' in data.columns.levels[1]:
+            # This is a single bodypart DLC file - use it directly
+            print(f"Single bodypart DLC format detected")
+            x2keep = data[scorer]['x'].values
+            y2keep = data[scorer]['y'].values
+        else:
+            # Multi-bodypart format, need to find categories
+            # Debug: Print all available categories in the data
+            print(f"All available categories in data: {list(data.columns.levels[1])}")
+            
+            # Try right hand categories first, then fall back to existing categories
+            rh_categories = ['RH_flat', 'RH_spread', 'RH_grab']
+            available_rh_cats = [cat for cat in rh_categories if cat in data.columns.levels[1]]
+            
+            if available_rh_cats:
+                all_categories = available_rh_cats
+            else:
+                # Fall back to the specified categories
+                all_categories = ['SdH_Flat', 'SdH_Spread', 'SdH_Grab', 'FtH_Reach', 'FtH_Grasp']
+                available_cats = [cat for cat in all_categories if cat in data.columns.levels[1]]
+                all_categories = available_cats
+                
+                # If still no categories found, try common variations
+                if not all_categories:
+                    common_hand_categories = ['Hand', 'R_Hand', 'RHand', 'hand', 'rhand', 'Rhand']
+                    available_common = [cat for cat in common_hand_categories if cat in data.columns.levels[1]]
+                    all_categories = available_common
+            
+            # Collapse all right hand categories into single right hand object
+            print(f"Available categories: {all_categories}")
+            
+            if len(all_categories) == 0:
+                raise ValueError("No valid hand categories found in the data")
+            elif len(all_categories) == 1:
+                # Only one category available, use it directly
+                cat = all_categories[0]
+                x2keep = data[scorer][cat]['x'].values
+                y2keep = data[scorer][cat]['y'].values
+                print(f"Using single category: {cat}")
+            else:
+                # Multiple categories available, use likelihood-based selection
+                likelihood_array = np.array([data[scorer][cat]['likelihood'].values for cat in all_categories]).T
+                x_array = np.array([data[scorer][cat]['x'].values for cat in all_categories]).T
+                y_array = np.array([data[scorer][cat]['y'].values for cat in all_categories]).T
+                
+                print(f"Likelihood array shape: {likelihood_array.shape}")
+                col_index = np.argmax(likelihood_array, axis=1)
+                row_index = np.arange(len(data))
+                x2keep = x_array[row_index, col_index]
+                y2keep = y_array[row_index, col_index]
+                print(f"Using likelihood-based selection from {len(all_categories)} categories")
+    else:
+        # Non-DLC pixel data format
+        x2keep = data['Hand']['x'].values
+        y2keep = data['Hand']['y'].values
+    
+    # Create figure layout
+    fig, axes = plt.subplots(1, 3, figsize=(18, 6))
+    
+    # Open video
+    cap = cv2.VideoCapture(vid_path)
+    if not cap.isOpened():
+        print(f"Error: Could not open video file {vid_path}")
+        return
+    
+    phases = ['init', 'max', 'end']
+    colors = ['blue', 'green', 'red']
+    labels = ['Init', 'Max', 'End']
+    
+    for i, (phase, ax) in enumerate(zip(phases, axes)):
+        frame_idx = indices[phase]
+        
+        # Get and display video frame
+        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+        ret, frame = cap.read()
+        if not ret:
+            print(f"Warning: Could not read frame {frame_idx} for phase {phase}")
+            ax.set_title(f"Frame {frame_idx} not found")
+            ax.axis('off')
+            continue
+        
+        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        ax.imshow(frame_rgb)
+        
+        if i == 0:
+            # First image: Single circle at hand position at reachInit
+            ax.scatter(x2keep[indices['init']], y2keep[indices['init']], 
+                      color=colors[0], s=100, edgecolors='black', zorder=4)
+            ax.set_title(f'Reach Init (Frame {frame_idx})')
+            
+        elif i == 1:
+            # Second image: Trajectory from init to max with circles at both points
+            init_to_max_x = x2keep[indices['init']:indices['max']+1]
+            init_to_max_y = y2keep[indices['init']:indices['max']+1]
+            
+            # Apply smoothing to trajectory
+            x_smooth = smooth_trajectory_savgol(init_to_max_x)
+            y_smooth = smooth_trajectory_savgol(init_to_max_y)
+            
+            # Plot trajectory
+            ax.plot(x_smooth, y_smooth, color='orange', linewidth=2, zorder=2)
+            
+            # Plot circles at init and max
+            ax.scatter(x2keep[indices['init']], y2keep[indices['init']], 
+                      color=colors[0], s=100, edgecolors='black', zorder=4)
+            ax.scatter(x2keep[indices['max']], y2keep[indices['max']], 
+                      color=colors[1], s=100, edgecolors='black', zorder=4)
+            ax.set_title(f'Reach Max (Frame {frame_idx})')
+            
+        elif i == 2:
+            # Third image: Full trajectory with all three circles
+            # Trajectory from init to max
+            init_to_max_x = x2keep[indices['init']:indices['max']+1]
+            init_to_max_y = y2keep[indices['init']:indices['max']+1]
+            x_smooth1 = smooth_trajectory_savgol(init_to_max_x)
+            y_smooth1 = smooth_trajectory_savgol(init_to_max_y)
+            ax.plot(x_smooth1, y_smooth1, color='orange', linewidth=2, zorder=2)
+            
+            # Trajectory from max to end
+            max_to_end_x = x2keep[indices['max']:indices['end']+1]
+            max_to_end_y = y2keep[indices['max']:indices['end']+1]
+            x_smooth2 = smooth_trajectory_savgol(max_to_end_x)
+            y_smooth2 = smooth_trajectory_savgol(max_to_end_y)
+            ax.plot(x_smooth2, y_smooth2, color='purple', linewidth=2, zorder=2)
+            
+            # Plot circles at all three points
+            ax.scatter(x2keep[indices['init']], y2keep[indices['init']], 
+                      color=colors[0], s=100, edgecolors='black', zorder=4)
+            ax.scatter(x2keep[indices['max']], y2keep[indices['max']], 
+                      color=colors[1], s=100, edgecolors='black', zorder=4)
+            ax.scatter(x2keep[indices['end']], y2keep[indices['end']], 
+                      color=colors[2], s=100, edgecolors='black', zorder=4)
+            ax.set_title(f'Reach End (Frame {frame_idx})')
+        
+        ax.axis('off')
+    
+    # Add legend
+    legend_elements = [
+        plt.Line2D([0], [0], marker='o', color='w', markerfacecolor='blue', 
+                  markersize=8, label='Init Point'),
+        plt.Line2D([0], [0], marker='o', color='w', markerfacecolor='green', 
+                  markersize=8, label='Max Point'),
+        plt.Line2D([0], [0], marker='o', color='w', markerfacecolor='red', 
+                  markersize=8, label='End Point'),
+        plt.Line2D([0], [0], color='orange', linewidth=2, label='Init to Max'),
+        plt.Line2D([0], [0], color='purple', linewidth=2, label='Max to End')
+    ]
+    
+    fig.legend(handles=legend_elements, loc='lower center', ncol=5, 
+              bbox_to_anchor=(0.5, -0.05), fontsize=10)
+    
+    plt.tight_layout()
+    plt.savefig(save_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    cap.release()
+    
+    print(f"Single reach overlay saved to: {save_path}")
 
 def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None, bare=False, interactive=False, smooth=False):
     """
@@ -274,9 +499,9 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
         z_min, z_max = zlims
         
         # Position arrows in bottom left corner with some margin
-        margin_x = (x_max - x_min) * 0.1
+        margin_x = (x_max - x_min) * 0.1 - 2
         margin_y = (y_max - y_min) * 0.1
-        margin_z = (z_max - z_min) * 0.1
+        margin_z = (z_max - z_min) * 0.1 + 12
         
         arrow_x = x_min + margin_x
         arrow_y = y_min + margin_y  # Bottom position (min Y)
@@ -751,19 +976,33 @@ def main():
     curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251106_christielab09_session001_michelle-fixed-cam.xlsx"
     save_dir = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam"
     # # Single session example
-    data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session006\20251105_christielab09_session006_filtered3D.h5"
-    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session006_michelle-fixed-cam.xlsx"
-    save_dir = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam"
+    # data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session006\20251105_christielab09_session006_filtered3D.h5"
+    # curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session006_michelle-fixed-cam.xlsx"
+    # save_dir = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam"
     
     # Create plots for single session (with smoothing and interactive mode examples)
-    plot_rhand_trajectory_3d(
-        data_paths_mm=data_path_mm,
-        curated_paths=curated_path,
-        end_var='max',
-        save_dir=save_dir,
-        bare=True,
-        interactive=True,  # Enable interactive mode
-        smooth=True  # Enable smoothing
+    # plot_rhand_trajectory_3d(
+    #     data_paths_mm=data_path_mm,
+    #     curated_paths=curated_path,
+    #     end_var='max',
+    #     save_dir=save_dir,
+    #     bare=True,
+    #     interactive=True,  # Enable interactive mode
+    #     smooth=True  # Enable smoothing
+    # )
+    
+    # Create single reach overlay plot for autotrainer data
+    # Note: Autotrainer data doesn't have video files, so this would need a video path
+    vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000.mp4"  # Add actual video path when available
+    pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
+    row_ndx = 2  # Example row index
+    plot_single_reach_overlay_autotrainer(
+        vid_path=vid_path,
+        curated_path=curated_path,
+        row_ndx=row_ndx,
+        data_path_mm=data_path_mm,
+        pixel_data_path=pixel_data_path,  # REQUIRED: for DLC data with hand categories
+        save_path=os.path.join(save_dir, f'single_reach_overlay_row{row_ndx}.png')
     )
     
     # plot_rhand_trajectory_3d(
