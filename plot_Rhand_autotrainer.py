@@ -112,9 +112,8 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
                 print(f"Skipping empty trajectory {idx}")
                 continue
             
-            # Plot trajectory line with color based on start frame
-            line_color = get_frame_color(init_frame) if all_valid_start_frames else 'blue'
-            ax.plot(x_coords, y_coords, z_coords, alpha=0.7, linewidth=2, color=line_color)
+            # Plot trajectory line in gray
+            ax.plot(x_coords, y_coords, z_coords, alpha=0.7, linewidth=2, color='gray')
             
             # Add colored circle at the end point based on behavior
             end_color = behavior_colors.get(behavior, 'black')
@@ -137,24 +136,60 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
     # ax.set_ylim(ylims[1], ylims[0])  # Reverse Y axis
     ax.set_zlim(zlims[1], zlims[0])  # Reverse Z axis
     
-    # Add legend for behaviors
-    behavior_legend_elements = [plt.Line2D([0], [0], marker='o', color='w', 
-                                          markerfacecolor=color, markersize=10, label=behavior)
-                               for behavior, color in behavior_colors.items()]
-    
-    # Add legend for start frame colors
-    if all_valid_start_frames:
-        frame_legend_elements = []
-        for i, start_frame in enumerate(unique_start_frames):
-            label = f"Start: {start_frame}"
-            frame_legend_elements.append(plt.Line2D([0], [0], color=colors[i], linewidth=3, label=label))
+    # Handle bare mode - hide axes/grid and add coordinate arrows
+    if bare:
+        # Hide axes, labels, and grid
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_zticks([])
+        ax.set_xlabel('')
+        ax.set_ylabel('')
+        ax.set_zlabel('')
+        ax.grid(False)
+        ax.set_title('')
         
-        # Create two legends
-        behavior_legend = ax.legend(handles=behavior_legend_elements, loc='upper right', title='End Point (Behavior)')
-        frame_legend = ax.legend(handles=frame_legend_elements, loc='upper left', title='Line Color (Start Frame)')
-        ax.add_artist(behavior_legend)  # Keep both legends
-    else:
-        ax.legend(handles=behavior_legend_elements)
+        # Remove the panes (background)
+        ax.xaxis.pane.fill = False
+        ax.yaxis.pane.fill = False
+        ax.zaxis.pane.fill = False
+        ax.xaxis.pane.set_edgecolor('white')
+        ax.yaxis.pane.set_edgecolor('white')
+        ax.zaxis.pane.set_edgecolor('white')
+        
+        # Add coordinate arrows at plot center
+        x_center = (xlims[0] + xlims[1]) / 2
+        y_center = (ylims[0] + ylims[1]) / 2
+        z_center = (zlims[0] + zlims[1]) / 2
+        
+        # Arrow length as fraction of axis range
+        arrow_length = min(xlims[1] - xlims[0], ylims[1] - ylims[0], zlims[1] - zlims[0]) * 0.15
+        
+        # X arrow (red)
+        ax.quiver(x_center, y_center, z_center, arrow_length, 0, 0, color='red', arrow_length_ratio=0.1, linewidth=3)
+        # Y arrow (green)  
+        ax.quiver(x_center, y_center, z_center, 0, arrow_length, 0, color='green', arrow_length_ratio=0.1, linewidth=3)
+        # Z arrow (blue)
+        ax.quiver(x_center, y_center, z_center, 0, 0, arrow_length, color='blue', arrow_length_ratio=0.1, linewidth=3)
+    
+    # Add legend for behaviors (only if not bare mode)
+    if not bare:
+        behavior_legend_elements = [plt.Line2D([0], [0], marker='o', color='w', 
+                                              markerfacecolor=color, markersize=10, label=behavior)
+                                   for behavior, color in behavior_colors.items()]
+        
+        # Add legend for start frame colors
+        if all_valid_start_frames:
+            frame_legend_elements = []
+            for i, start_frame in enumerate(unique_start_frames):
+                label = f"Start: {start_frame}"
+                frame_legend_elements.append(plt.Line2D([0], [0], color='gray', linewidth=3, label=label))
+            
+            # Create two legends
+            behavior_legend = ax.legend(handles=behavior_legend_elements, loc='upper right', title='End Point (Behavior)')
+            frame_legend = ax.legend(handles=frame_legend_elements, loc='upper left', title='Line Color (Start Frame)')
+            ax.add_artist(behavior_legend)  # Keep both legends
+        else:
+            ax.legend(handles=behavior_legend_elements)
     
     # Save if directory provided
     if save_dir:
@@ -163,7 +198,7 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
     
     plt.show()
 
-def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None):
+def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None, bare=False):
     """
     Plot individual R_Hand trajectories in 2D (Z vs X) based on curated data indices.
     
@@ -173,6 +208,7 @@ def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', sav
     - end_var: 'max' to stop at reachMax, 'end' to stop at reachEnd
     - save_dir: Directory to save the plot (optional)
     - tag: Custom tag for filename, if None uses session IDs
+    - bare: If True, hide grid/axes and show coordinate arrows at origin
     """
     # Handle single or multiple sessions
     if isinstance(data_paths_mm, str):
@@ -267,9 +303,8 @@ def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', sav
                 print(f"Skipping empty trajectory {idx}")
                 continue
             
-            # Plot trajectory line with color based on start frame
-            line_color = get_frame_color(init_frame) if all_valid_start_frames else 'blue'
-            ax.plot(x_coords, z_coords, alpha=0.7, linewidth=2, color=line_color)
+            # Plot trajectory line in gray
+            ax.plot(x_coords, z_coords, alpha=0.7, linewidth=2, color='gray')
             
             # Add colored circle at the end point based on behavior
             end_color = behavior_colors.get(behavior, 'black')
@@ -289,27 +324,59 @@ def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', sav
     ax.set_xlim(xlims)  # Keep X as is
     ax.set_ylim(ylims[1], ylims[0])  # Reverse Z axis (plotted on Y)
     
-    # Add legend for behaviors
-    behavior_legend_elements = [plt.Line2D([0], [0], marker='o', color='w', 
-                                          markerfacecolor=color, markersize=10, label=behavior)
-                               for behavior, color in behavior_colors.items()]
-    
-    # Add legend for start frame colors
-    if all_valid_start_frames:
-        frame_legend_elements = []
-        for i, start_frame in enumerate(unique_start_frames):
-            label = f"Start: {start_frame}"
-            frame_legend_elements.append(plt.Line2D([0], [0], color=colors[i], linewidth=3, label=label))
+    # Handle bare mode - hide axes/grid and add coordinate arrows
+    if bare:
+        # Hide axes, labels, grid, and spines
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_xlabel('')
+        ax.set_ylabel('')
+        ax.set_title('')
+        ax.grid(False)
         
-        # Create two legends
-        behavior_legend = ax.legend(handles=behavior_legend_elements, loc='upper right', title='End Point (Behavior)')
-        frame_legend = ax.legend(handles=frame_legend_elements, loc='upper left', title='Line Color (Start Frame)')
-        ax.add_artist(behavior_legend)  # Keep both legends
-    else:
-        ax.legend(handles=behavior_legend_elements)
+        # Hide all spines
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+        
+        # Add coordinate arrows at plot center
+        x_center = (xlims[0] + xlims[1]) / 2
+        y_center = (ylims[0] + ylims[1]) / 2  # This represents Z values
+        
+        # Arrow length as fraction of axis range
+        x_range = xlims[1] - xlims[0]
+        y_range = ylims[1] - ylims[0]
+        arrow_length = min(x_range, y_range) * 0.15
+        
+        # X arrow (red) - horizontal
+        ax.arrow(x_center, y_center, arrow_length, 0, head_width=arrow_length*0.1, 
+                head_length=arrow_length*0.1, fc='red', ec='red', linewidth=3)
+        # Z arrow (blue) - vertical 
+        ax.arrow(x_center, y_center, 0, arrow_length, head_width=arrow_length*0.1, 
+                head_length=arrow_length*0.1, fc='blue', ec='blue', linewidth=3)
     
-    # Add grid
-    ax.grid(True, alpha=0.3)
+    # Add legend for behaviors (only if not bare mode)
+    if not bare:
+        behavior_legend_elements = [plt.Line2D([0], [0], marker='o', color='w', 
+                                              markerfacecolor=color, markersize=10, label=behavior)
+                                   for behavior, color in behavior_colors.items()]
+        
+        # Add legend for start frame colors
+        if all_valid_start_frames:
+            frame_legend_elements = []
+            for i, start_frame in enumerate(unique_start_frames):
+                label = f"Start: {start_frame}"
+                frame_legend_elements.append(plt.Line2D([0], [0], color='gray', linewidth=3, label=label))
+            
+            # Create two legends
+            behavior_legend = ax.legend(handles=behavior_legend_elements, loc='upper right', title='End Point (Behavior)')
+            frame_legend = ax.legend(handles=frame_legend_elements, loc='upper left', title='Line Color (Start Frame)')
+            ax.add_artist(behavior_legend)  # Keep both legends
+        else:
+            ax.legend(handles=behavior_legend_elements)
+    
+    # Add grid (only if not bare mode)
+    if not bare:
+        ax.grid(True, alpha=0.3)
     
     # Save if directory provided
     if save_dir:
@@ -327,33 +394,37 @@ def main():
     curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session004_michelle-fixed-cam.xlsx"
     save_dir = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam"
     
-    # Create plots for single session
+    # Create plots for single session (with bare mode examples)
     plot_rhand_trajectory_3d(
         data_paths_mm=data_path_mm,
         curated_paths=curated_path,
         end_var='max',
-        save_dir=save_dir
+        save_dir=save_dir,
+        bare=True
     )
     
     plot_rhand_trajectory_3d(
         data_paths_mm=data_path_mm,
         curated_paths=curated_path,
         end_var='end',
-        save_dir=save_dir
+        save_dir=save_dir,
+        bare=False  # Regular mode
     )
     
     plot_rhand_trajectory_2d_zx(
         data_paths_mm=data_path_mm,
         curated_paths=curated_path,
         end_var='max',
-        save_dir=save_dir
+        save_dir=save_dir,
+        bare=True
     )
     
     plot_rhand_trajectory_2d_zx(
         data_paths_mm=data_path_mm,
         curated_paths=curated_path,
         end_var='end',
-        save_dir=save_dir
+        save_dir=save_dir,
+        bare=False  # Regular mode
     )
     
     data_paths_mm = [
