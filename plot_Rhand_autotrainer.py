@@ -208,6 +208,10 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
             # Plot trajectory line in gray
             line = ax.plot(x_coords, y_coords, z_coords, alpha=0.7, linewidth=2, color='gray')[0]
             
+            # Add black circle at start point (always black)
+            ax.scatter(x_coords[0], y_coords[0], z_coords[0], 
+                      c='black', s=80, alpha=0.9, edgecolors='white', linewidths=1)
+            
             # Store trajectory data for interactive mode
             if interactive:
                 trajectory_data.append({
@@ -220,8 +224,11 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
                 })
                 line_objects.append(line)
             
-            # Add colored circle at the end point based on behavior
-            end_color = behavior_colors.get(behavior, 'black')
+            # Add colored circle at the end point based on behavior (black if bare mode)
+            if bare:
+                end_color = 'black'
+            else:
+                end_color = behavior_colors.get(behavior, 'black')
             ax.scatter(x_coords[-1], y_coords[-1], z_coords[-1], 
                       c=end_color, s=100, alpha=0.8)
     
@@ -550,6 +557,10 @@ def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', sav
             # Plot trajectory line in gray
             line = ax.plot(x_coords, z_coords, alpha=0.7, linewidth=2, color='gray')[0]
             
+            # Add black circle at start point (always black)
+            ax.scatter(x_coords[0], z_coords[0], 
+                      c='black', s=80, alpha=0.9, edgecolors='white', linewidths=1)
+            
             # Store trajectory data for interactive mode
             if interactive:
                 trajectory_data.append({
@@ -562,8 +573,11 @@ def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', sav
                 })
                 line_objects.append(line)
             
-            # Add colored circle at the end point based on behavior
-            end_color = behavior_colors.get(behavior, 'black')
+            # Add colored circle at the end point based on behavior (black if bare mode)
+            if bare:
+                end_color = 'black'
+            else:
+                end_color = behavior_colors.get(behavior, 'black')
             ax.scatter(x_coords[-1], z_coords[-1], 
                       c=end_color, s=100, alpha=0.8)
     
@@ -792,6 +806,10 @@ def main():
     # # Single session example
     data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_filtered3D.h5"
     curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251106_christielab09_session001_michelle-fixed-cam.xlsx"
+    save_dir = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam"
+    # # Single session example
+    data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session006\20251105_christielab09_session006_filtered3D.h5"
+    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session006_michelle-fixed-cam.xlsx"
     save_dir = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam"
     
     # Create plots for single session (with smoothing and interactive mode examples)
