@@ -121,10 +121,14 @@ def plot_single_reach_overlay_autotrainer(vid_path, curated_path, row_ndx, data_
     Args:
         vid_path: Path to video file
         curated_path: Path to curator Excel file
-        row_ndx: Row index or list of row indices to use from curator file
+        row_ndx: Row number or list of row numbers to use from curator file (1-based indexing)
         data_path_mm: Path to H5 file with 3D mm data (autotrainer format)
         pixel_data_path: Path to pixel data file (for DLC data with hand categories) - REQUIRED
         save_path: Path to save the output figure (for single row) or directory (for multiple rows)
+        
+    Note:
+        Row indexing uses 1-based numbering (row 1 = first row in Excel file).
+        This matches Excel's row numbering convention.
     """
     # Load curator data
     curated_data = pd.read_excel(curated_path)
@@ -210,12 +214,15 @@ def plot_single_reach_overlay_autotrainer(vid_path, curated_path, row_ndx, data_
         x2keep = data['Hand']['x'].values
         y2keep = data['Hand']['y'].values
     
-    # Process each row index
+    # Process each row index (convert from 1-based to 0-based indexing)
     for idx, current_row_idx in enumerate(row_indices):
-        print(f"\n=== Processing row {current_row_idx} ({idx+1}/{len(row_indices)}) ===")
+        # Convert from 1-based to 0-based indexing for pandas
+        pandas_row_idx = current_row_idx - 1
+        
+        print(f"\n=== Processing row {current_row_idx} (pandas index {pandas_row_idx}) ({idx+1}/{len(row_indices)}) ===")
         
         # Extract indices for this row
-        row = curated_data.iloc[current_row_idx]
+        row = curated_data.iloc[pandas_row_idx]
         indices = {
             'init': int(row['reachInit']),
             'max': int(row['reachMax']),
@@ -1052,8 +1059,8 @@ def main():
     vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000.mp4"  # Add actual video path when available
     pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
     
-    # Example: Single row processing
-    # row_ndx = 6  # Example row index
+    # Example: Single row processing (1-based indexing)
+    # row_ndx = 3  # Process row 3 (3rd row in Excel file)
     # plot_single_reach_overlay_autotrainer(
     #     vid_path=vid_path,
     #     curated_path=curated_path,
@@ -1063,12 +1070,12 @@ def main():
     #     save_path=os.path.join(save_dir, f'single_reach_overlay_row{row_ndx}.png')
     # )
     
-    # Example: Multiple row processing
-    row_indices = [2, 4, 6]  # Process multiple rows at once
+    # Example: Multiple row processing (1-based indexing)
+    row_indices = [3, 5, 7]  # Process rows 3, 5, and 7 (3rd, 5th, and 7th rows in Excel)
     plot_single_reach_overlay_autotrainer(
         vid_path=vid_path,
         curated_path=curated_path,
-        row_ndx=row_indices,  # Pass list of row indices
+        row_ndx=row_indices,  # Pass list of row numbers (1-based)
         data_path_mm=data_path_mm,
         pixel_data_path=pixel_data_path,  # REQUIRED: for DLC data with hand categories
         save_path=save_dir  # Save directory for multiple files
