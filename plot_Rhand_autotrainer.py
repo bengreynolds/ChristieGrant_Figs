@@ -279,48 +279,28 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
         margin_z = (z_max - z_min) * 0.1
         
         arrow_x = x_min + margin_x
-        arrow_y = y_min + margin_y
-        arrow_z = z_min + margin_z
+        arrow_y = y_min + margin_y  # Bottom position (min Y)
+        arrow_z = z_min + margin_z  # Bottom position (min Z)
         
-        # Arrow length as fraction of axis range
-        arrow_length = min(x_max - x_min, y_max - y_min, z_max - z_min) * 0.15
+        # Arrow length is exactly 1mm for scale reference
+        arrow_length = 1.0  # 1mm arrows for scale reference
         
-        # X arrow (red)
+        # X arrow (red) - exactly 1mm in X direction
         ax.quiver(arrow_x, arrow_y, arrow_z, arrow_length, 0, 0, color='red', arrow_length_ratio=0.1, linewidth=3)
-        ax.text(arrow_x + arrow_length * 1.2, arrow_y, arrow_z, 'X', color='red', fontsize=12, fontweight='bold')
+        ax.text(arrow_x + arrow_length * 1.1, arrow_y, arrow_z, 'X', color='red', fontsize=12, fontweight='bold')
         
-        # Y arrow (green)  
+        # Y arrow (green) - exactly 1mm in Y direction
         ax.quiver(arrow_x, arrow_y, arrow_z, 0, arrow_length, 0, color='green', arrow_length_ratio=0.1, linewidth=3)
-        ax.text(arrow_x, arrow_y + arrow_length * 1.2, arrow_z, 'Y', color='green', fontsize=12, fontweight='bold')
+        ax.text(arrow_x, arrow_y + arrow_length * 1.1, arrow_z, 'Y', color='green', fontsize=12, fontweight='bold')
         
-        # Z arrow (blue) - pointing down (negative direction)
+        # Z arrow (blue) - exactly 1mm in Z direction (pointing down)
         ax.quiver(arrow_x, arrow_y, arrow_z, 0, 0, -arrow_length, color='blue', arrow_length_ratio=0.1, linewidth=3)
-        ax.text(arrow_x, arrow_y, arrow_z - arrow_length * 1.2, 'Z', color='blue', fontsize=12, fontweight='bold')
+        ax.text(arrow_x, arrow_y, arrow_z - arrow_length * 1.1, 'Z', color='blue', fontsize=12, fontweight='bold')
         
-        # Add individual scale bars for each axis (1mm each)
-        scale_bar_length = 1  # 1 mm scale bar
-        scale_offset = arrow_length * 2.0  # Distance from arrows
-        
-        # X-direction scale bar (red) - parallel to X arrow
-        scale_x_start = arrow_x + scale_offset
-        ax.plot([scale_x_start, scale_x_start + scale_bar_length], [arrow_y, arrow_y], [arrow_z, arrow_z], 
-               color='red', linewidth=3)
-        ax.text(scale_x_start + scale_bar_length/2, arrow_y + (y_max - y_min) * 0.02, arrow_z, 
-               '1mm X', ha='center', va='bottom', fontsize=9, fontweight='bold', color='red')
-        
-        # Y-direction scale bar (green) - parallel to Y arrow
-        scale_y_start = arrow_y + scale_offset
-        ax.plot([arrow_x, arrow_x], [scale_y_start, scale_y_start + scale_bar_length], [arrow_z, arrow_z], 
-               color='green', linewidth=3)
-        ax.text(arrow_x + (x_max - x_min) * 0.02, scale_y_start + scale_bar_length/2, arrow_z, 
-               '1mm Y', ha='left', va='center', fontsize=9, fontweight='bold', color='green')
-        
-        # Z-direction scale bar (blue) - parallel to Z arrow (downward)
-        scale_z_start = arrow_z - scale_offset
-        ax.plot([arrow_x, arrow_x], [arrow_y, arrow_y], [scale_z_start, scale_z_start - scale_bar_length], 
-               color='blue', linewidth=3)
-        ax.text(arrow_x + (x_max - x_min) * 0.02, arrow_y, scale_z_start - scale_bar_length/2, 
-               '1mm Z', ha='left', va='center', fontsize=9, fontweight='bold', color='blue')
+        # Add "1mm" label at the intersection of the arrows
+        ax.text(arrow_x - 0.5, arrow_y - 0.5, arrow_z + 0.5, '1mm', 
+               fontsize=10, fontweight='bold', color='black',
+               bbox=dict(boxstyle='round,pad=0.3', facecolor='white', alpha=0.8))
     
     # Add legend for behaviors (only if not bare mode)
     if not bare:
@@ -619,55 +599,18 @@ def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', sav
         arrow_x = x_min + margin_x
         arrow_y = y_max - margin_y  # Bottom in terms of Z (since Z is inverted)
         
-        # Arrow length as fraction of axis range
-        x_range = x_max - x_min
-        y_range = y_max - y_min  # Z range
-        arrow_length = min(x_range, y_range) * 0.15
+        # Arrow length is exactly 1mm for scale reference
+        arrow_length = 1.0  # 1mm arrows for scale reference
         
-        # X arrow (red) - horizontal
+        # X arrow (red) - exactly 1mm in X direction
         ax.arrow(arrow_x, arrow_y, arrow_length, 0, head_width=arrow_length*0.1, 
                 head_length=arrow_length*0.1, fc='red', ec='red', linewidth=3)
-        ax.text(arrow_x + arrow_length * 1.3, arrow_y, 'X', color='red', fontsize=12, fontweight='bold', ha='center', va='center')
+        ax.text(arrow_x + arrow_length * 1.1, arrow_y, 'X', color='red', fontsize=12, fontweight='bold', ha='center', va='center')
         
-        # Z arrow (blue) - vertical pointing down (negative Z direction)
+        # Z arrow (blue) - exactly 1mm in Z direction (pointing down)
         ax.arrow(arrow_x, arrow_y, 0, -arrow_length, head_width=arrow_length*0.1, 
                 head_length=arrow_length*0.1, fc='blue', ec='blue', linewidth=3)
-        ax.text(arrow_x, arrow_y - arrow_length * 1.3, 'Z', color='blue', fontsize=12, fontweight='bold', ha='center', va='center')
-        
-        # Add individual scale bars for each axis (1mm each)
-        scale_bar_length = 1  # 1 mm scale bar
-        scale_offset = arrow_length * 2.0  # Distance from arrows
-        
-        # X-direction scale bar (red) - horizontal, parallel to X arrow
-        scale_bar_x_pos = arrow_x + scale_offset
-        ax.plot([scale_bar_x_pos, scale_bar_x_pos + scale_bar_length], [arrow_y, arrow_y], 
-               color='red', linewidth=3)
-        
-        # Add end marks for X scale bar
-        tick_length = arrow_length * 0.03
-        ax.plot([scale_bar_x_pos, scale_bar_x_pos], [arrow_y - tick_length, arrow_y + tick_length], 
-               color='red', linewidth=2)
-        ax.plot([scale_bar_x_pos + scale_bar_length, scale_bar_x_pos + scale_bar_length], 
-               [arrow_y - tick_length, arrow_y + tick_length], color='red', linewidth=2)
-        
-        # X scale bar label
-        ax.text(scale_bar_x_pos + scale_bar_length/2, arrow_y + tick_length * 3, 
-               '1mm X', ha='center', va='bottom', fontsize=9, fontweight='bold', color='red')
-        
-        # Z-direction scale bar (blue) - vertical, parallel to Z arrow
-        scale_bar_z_pos = arrow_y - scale_offset
-        ax.plot([arrow_x, arrow_x], [scale_bar_z_pos, scale_bar_z_pos - scale_bar_length], 
-               color='blue', linewidth=3)
-        
-        # Add end marks for Z scale bar
-        ax.plot([arrow_x - tick_length, arrow_x + tick_length], [scale_bar_z_pos, scale_bar_z_pos], 
-               color='blue', linewidth=2)
-        ax.plot([arrow_x - tick_length, arrow_x + tick_length], 
-               [scale_bar_z_pos - scale_bar_length, scale_bar_z_pos - scale_bar_length], color='blue', linewidth=2)
-        
-        # Z scale bar label
-        ax.text(arrow_x - tick_length * 3, scale_bar_z_pos - scale_bar_length/2, 
-               '1mm Z', ha='right', va='center', fontsize=9, fontweight='bold', color='blue')
+        ax.text(arrow_x, arrow_y - arrow_length * 1.1, 'Z', color='blue', fontsize=12, fontweight='bold', ha='center', va='center')
     
     # Add legend for behaviors (only if not bare mode)
     if not bare:
