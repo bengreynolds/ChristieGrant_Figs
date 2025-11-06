@@ -156,20 +156,34 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
         ax.yaxis.pane.set_edgecolor('white')
         ax.zaxis.pane.set_edgecolor('white')
         
-        # Add coordinate arrows at plot center
-        x_center = (xlims[0] + xlims[1]) / 2
-        y_center = (ylims[0] + ylims[1]) / 2
-        z_center = (zlims[0] + zlims[1]) / 2
+        # Add coordinate arrows at bottom left corner
+        x_min, x_max = xlims
+        y_min, y_max = ylims
+        z_min, z_max = zlims
+        
+        # Position arrows in bottom left corner with some margin
+        margin_x = (x_max - x_min) * 0.1
+        margin_y = (y_max - y_min) * 0.1
+        margin_z = (z_max - z_min) * 0.1
+        
+        arrow_x = x_min + margin_x
+        arrow_y = y_min + margin_y
+        arrow_z = z_min + margin_z
         
         # Arrow length as fraction of axis range
-        arrow_length = min(xlims[1] - xlims[0], ylims[1] - ylims[0], zlims[1] - zlims[0]) * 0.15
+        arrow_length = min(x_max - x_min, y_max - y_min, z_max - z_min) * 0.15
         
         # X arrow (red)
-        ax.quiver(x_center, y_center, z_center, arrow_length, 0, 0, color='red', arrow_length_ratio=0.1, linewidth=3)
+        ax.quiver(arrow_x, arrow_y, arrow_z, arrow_length, 0, 0, color='red', arrow_length_ratio=0.1, linewidth=3)
+        ax.text(arrow_x + arrow_length * 1.2, arrow_y, arrow_z, 'X', color='red', fontsize=12, fontweight='bold')
+        
         # Y arrow (green)  
-        ax.quiver(x_center, y_center, z_center, 0, arrow_length, 0, color='green', arrow_length_ratio=0.1, linewidth=3)
-        # Z arrow (blue)
-        ax.quiver(x_center, y_center, z_center, 0, 0, arrow_length, color='blue', arrow_length_ratio=0.1, linewidth=3)
+        ax.quiver(arrow_x, arrow_y, arrow_z, 0, arrow_length, 0, color='green', arrow_length_ratio=0.1, linewidth=3)
+        ax.text(arrow_x, arrow_y + arrow_length * 1.2, arrow_z, 'Y', color='green', fontsize=12, fontweight='bold')
+        
+        # Z arrow (blue) - pointing down (negative direction)
+        ax.quiver(arrow_x, arrow_y, arrow_z, 0, 0, -arrow_length, color='blue', arrow_length_ratio=0.1, linewidth=3)
+        ax.text(arrow_x, arrow_y, arrow_z - arrow_length * 1.2, 'Z', color='blue', fontsize=12, fontweight='bold')
     
     # Add legend for behaviors (only if not bare mode)
     if not bare:
@@ -338,21 +352,31 @@ def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', sav
         for spine in ax.spines.values():
             spine.set_visible(False)
         
-        # Add coordinate arrows at plot center
-        x_center = (xlims[0] + xlims[1]) / 2
-        y_center = (ylims[0] + ylims[1]) / 2  # This represents Z values
+        # Add coordinate arrows at bottom left corner
+        x_min, x_max = xlims
+        y_min, y_max = ylims  # This represents Z values
+        
+        # Position arrows in bottom left corner with some margin
+        margin_x = (x_max - x_min) * 0.1
+        margin_y = (y_max - y_min) * 0.1  # Z margin
+        
+        arrow_x = x_min + margin_x
+        arrow_y = y_max - margin_y  # Bottom in terms of Z (since Z is inverted)
         
         # Arrow length as fraction of axis range
-        x_range = xlims[1] - xlims[0]
-        y_range = ylims[1] - ylims[0]
+        x_range = x_max - x_min
+        y_range = y_max - y_min  # Z range
         arrow_length = min(x_range, y_range) * 0.15
         
         # X arrow (red) - horizontal
-        ax.arrow(x_center, y_center, arrow_length, 0, head_width=arrow_length*0.1, 
+        ax.arrow(arrow_x, arrow_y, arrow_length, 0, head_width=arrow_length*0.1, 
                 head_length=arrow_length*0.1, fc='red', ec='red', linewidth=3)
-        # Z arrow (blue) - vertical 
-        ax.arrow(x_center, y_center, 0, arrow_length, head_width=arrow_length*0.1, 
+        ax.text(arrow_x + arrow_length * 1.3, arrow_y, 'X', color='red', fontsize=12, fontweight='bold', ha='center', va='center')
+        
+        # Z arrow (blue) - vertical pointing down (negative Z direction)
+        ax.arrow(arrow_x, arrow_y, 0, -arrow_length, head_width=arrow_length*0.1, 
                 head_length=arrow_length*0.1, fc='blue', ec='blue', linewidth=3)
+        ax.text(arrow_x, arrow_y - arrow_length * 1.3, 'Z', color='blue', fontsize=12, fontweight='bold', ha='center', va='center')
     
     # Add legend for behaviors (only if not bare mode)
     if not bare:
