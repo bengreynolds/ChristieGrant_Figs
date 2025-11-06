@@ -5,7 +5,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 
-def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None):
+def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None, bare=False):
     """
     Plot individual R_Hand trajectories in 3D based on curated data indices.
     
@@ -15,6 +15,7 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
     - end_var: 'max' to stop at reachMax, 'end' to stop at reachEnd
     - save_dir: Directory to save the plot (optional)
     - tag: Custom tag for filename, if None uses session IDs
+    - bare: If True, hide grid/axes and show coordinate arrows at origin
     """
     # Handle single or multiple sessions
     if isinstance(data_paths_mm, str):
@@ -125,6 +126,16 @@ def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_d
     ax.set_ylabel('Y (mm)')
     ax.set_zlabel('Z (mm)')
     ax.set_title(f'R_Hand 3D Trajectories (ending at {end_var})')
+    
+    # Get current axis limits and invert Y and Z by reversing their limits
+    xlims = ax.get_xlim()
+    ylims = ax.get_ylim()
+    zlims = ax.get_zlim()
+    
+    # Manually invert Y and Z axes by setting reversed limits
+    ax.set_xlim(xlims)  # Keep X as is
+    # ax.set_ylim(ylims[1], ylims[0])  # Reverse Y axis
+    ax.set_zlim(zlims[1], zlims[0])  # Reverse Z axis
     
     # Add legend for behaviors
     behavior_legend_elements = [plt.Line2D([0], [0], marker='o', color='w', 
@@ -269,6 +280,14 @@ def plot_rhand_trajectory_2d_zx(data_paths_mm, curated_paths, end_var='end', sav
     ax.set_xlabel('X (mm)')
     ax.set_ylabel('Z (mm)')
     ax.set_title(f'R_Hand 2D Trajectories - Z vs X (ending at {end_var})')
+    
+    # Get current axis limits and invert Z (Y-axis in 2D plot) by reversing limits
+    xlims = ax.get_xlim()
+    ylims = ax.get_ylim()  # This represents Z values
+    
+    # Manually invert Z axis by setting reversed Y limits
+    ax.set_xlim(xlims)  # Keep X as is
+    ax.set_ylim(ylims[1], ylims[0])  # Reverse Z axis (plotted on Y)
     
     # Add legend for behaviors
     behavior_legend_elements = [plt.Line2D([0], [0], marker='o', color='w', 
