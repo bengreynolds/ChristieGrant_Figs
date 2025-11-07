@@ -364,6 +364,225 @@ def _create_single_overlay(vid_path, indices, x2keep, y2keep, save_path):
     
     print(f"Single reach overlay saved to: {save_path}")
 
+def create_reach_trajectory_video(vid_path, curated_path, row_ndx, data_path_mm, pixel_data_path, save_path, fps=10, style="simple"):
+    """
+    Create a video with right hand overlay and optional trailing trajectory for reach trajectories.
+    
+    Args:
+        vid_path: Path to input video file
+        curated_path: Path to curator Excel file
+        row_ndx: Row number or list of row numbers to use from curator file (1-based indexing)
+        data_path_mm: Path to H5 file with 3D mm data (autotrainer format)
+        pixel_data_path: Path to pixel data file (for DLC data with hand categories) - REQUIRED
+        save_path: Path to save the output video (for single row) or directory (for multiple rows)
+        fps: Frames per second for output video
+        style: Video style - "simple" (hand overlay only) or "trail" (hand overlay + trailing trajectory)
+        
+    Note:
+        Row indexing uses 1-based numbering (row 1 = first row in Excel file).
+        Creates video from reachInit to reachEnd with hand overlay.
+        If style="trail", also shows trailing trajectory of previous frames.
+    """
+    # Load curator data
+    curated_data = pd.read_excel(curated_path)
+    
+    # Handle single or multiple row indices
+    if isinstance(row_ndx, (list, tuple)):
+        row_indices = row_ndx
+        process_multiple = True
+    else:
+        row_indices = [row_ndx]
+        process_multiple = False
+    
+    # Load pixel data and extract hand coordinates (do this once for all trajectories)
+    data = pd.read_hdf(pixel_data_path)
+    
+    # Debug: Print data structure (simplified) - only once
+    if len(row_indices) > 0:
+        print(f"Data columns nlevels: {data.columns.nlevels}")
+        if hasattr(data.columns, 'levels') and data.columns.nlevels > 0:
+            for i in range(data.columns.nlevels):
+                print(f"Level {i}: {list(data.columns.levels[i])}")
+    
+    is_dlc = 'DLC' in pixel_data_path or (hasattr(data.columns, 'levels') and data.columns.nlevels > 1)
+    
+    # Extract hand coordinates (same logic as overlay function)
+    if is_dlc and hasattr(data.columns, 'levels') and data.columns.nlevels > 1:
+        scorer = data.columns.levels[0][0]
+        
+        if data.columns.nlevels == 2 and 'likelihood' in data.columns.levels[1]:
+            print(f"Single bodypart DLC format detected")
+            x2keep = data[scorer]['x'].values
+            y2keep = data[scorer]['y'].values
+        else:
+            print(f"All available categories in data: {list(data.columns.levels[1])}")
+            
+            # Try right hand categories first
+            rh_categories = ['RH_flat', 'RH_spread', 'RH_grab']
+            available_rh_cats = [cat for cat in rh_categories if cat in data.columns.levels[1]]
+            
+            if available_rh_cats:
+                all_categories = available_rh_cats
+            else:
+                all_categories = ['SdH_Flat', 'SdH_Spread', 'SdH_Grab', 'FtH_Reach', 'FtH_Grasp']
+                available_cats = [cat for cat in all_categories if cat in data.columns.levels[1]]
+                all_categories = available_cats
+                
+                if not all_categories:
+                    common_hand_categories = ['Hand', 'R_Hand', 'RHand', 'hand', 'rhand', 'Rhand']
+                    available_common = [cat for cat in common_hand_categories if cat in data.columns.levels[1]]
+                    all_categories = available_common
+            
+            print(f"Available categories: {all_categories}")
+            
+            if len(all_categories) == 0:
+                raise ValueError("No valid hand categories found in the data")
+            elif len(all_categories) == 1:
+                cat = all_categories[0]
+                x2keep = data[scorer][cat]['x'].values
+                y2keep = data[scorer][cat]['y'].values
+                print(f"Using single category: {cat}")
+            else:
+                likelihood_array = np.array([data[scorer][cat]['likelihood'].values for cat in all_categories]).T
+                x_array = np.array([data[scorer][cat]['x'].values for cat in all_categories]).T
+                y_array = np.array([data[scorer][cat]['y'].values for cat in all_categories]).T
+                
+                print(f"Likelihood array shape: {likelihood_array.shape}")
+                col_index = np.argmax(likelihood_array, axis=1)
+                row_index = np.arange(len(data))
+                x2keep = x_array[row_index, col_index]
+                y2keep = y_array[row_index, col_index]
+                print(f"Using likelihood-based selection from {len(all_categories)} categories")
+    else:
+        x2keep = data['Hand']['x'].values
+        y2keep = data['Hand']['y'].values
+    
+    # Process each row index
+    for idx, current_row_idx in enumerate(row_indices):
+        # Convert from 1-based to 0-based indexing for pandas
+        pandas_row_idx = current_row_idx - 1
+        
+        print(f"\n=== Creating video for row {current_row_idx} (pandas index {pandas_row_idx}) ({idx+1}/{len(row_indices)}) ===")
+        
+        # Extract indices for this row
+        row = curated_data.iloc[pandas_row_idx]
+        indices = {
+            'init': int(row['reachInit']),
+            'max': int(row['reachMax']),
+            'end': int(row['reachEnd'])
+        }
+        
+        print(f"Frame indices - Init: {indices['init']}, Max: {indices['max']}, End: {indices['end']}")
+        
+        # Determine save path for this row
+        if process_multiple:
+            if os.path.isdir(save_path):
+                current_save_path = os.path.join(save_path, f'reach_trajectory_video_row{current_row_idx}.mp4')
+            else:
+                base_path, ext = os.path.splitext(save_path)
+                current_save_path = f"{base_path}_row{current_row_idx}.mp4"
+        else:
+            current_save_path = save_path
+        
+        # Create the video for this row
+        _create_trajectory_video(vid_path, indices, x2keep, y2keep, current_save_path, fps, style)
+
+def _create_trajectory_video(vid_path, indices, x2keep, y2keep, save_path, fps, style):
+    """Helper function to create a single trajectory video."""
+    # Open input video
+    cap = cv2.VideoCapture(vid_path)
+    if not cap.isOpened():
+        print(f"Error: Could not open video file {vid_path}")
+        return
+    
+    # Get video properties
+    original_fps = cap.get(cv2.CAP_PROP_FPS)
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    
+    print(f"Input video: {width}x{height} @ {original_fps} fps")
+    print(f"Output video: {width}x{height} @ {fps} fps")
+    
+    # Set up video writer
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    out = cv2.VideoWriter(save_path, fourcc, fps, (width, height))
+    
+    if not out.isOpened():
+        print(f"Error: Could not open video writer for {save_path}")
+        cap.release()
+        return
+    
+    # Process frames from init to end
+    total_frames = indices['end'] - indices['init'] + 1
+    print(f"Processing {total_frames} frames from {indices['init']} to {indices['end']}")
+    
+    for frame_idx in range(indices['init'], indices['end'] + 1):
+        # Set frame position
+        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+        ret, frame = cap.read()
+        
+        if not ret:
+            print(f"Warning: Could not read frame {frame_idx}")
+            continue
+        
+        # Get current hand position
+        current_x = x2keep[frame_idx]
+        current_y = y2keep[frame_idx]
+        
+        # Draw trailing trajectory (all frames up to current) - only if style is "trail"
+        if style == "trail" and frame_idx > indices['init']:
+            # Get trajectory from init to current frame
+            trail_start = indices['init']
+            trail_end = frame_idx
+            
+            trail_x = x2keep[trail_start:trail_end+1]
+            trail_y = y2keep[trail_start:trail_end+1]
+            
+            # Smooth the trajectory
+            if len(trail_x) > 3:
+                trail_x_smooth = smooth_trajectory_savgol(trail_x)
+                trail_y_smooth = smooth_trajectory_savgol(trail_y)
+            else:
+                trail_x_smooth = trail_x
+                trail_y_smooth = trail_y
+            
+            # Draw trajectory line with fading effect
+            for i in range(len(trail_x_smooth) - 1):
+                # Calculate alpha based on position in trajectory (more recent = more opaque)
+                alpha = 0.3 + 0.7 * (i / len(trail_x_smooth))
+                color_intensity = int(255 * alpha)
+                
+                pt1 = (int(trail_x_smooth[i]), int(trail_y_smooth[i]))
+                pt2 = (int(trail_x_smooth[i+1]), int(trail_y_smooth[i+1]))
+                
+                # Draw line segment in orange with varying intensity
+                cv2.line(frame, pt1, pt2, (0, 165, 255), 2)  # Orange in BGR
+        
+        # Draw current hand position as a circle (3x smaller than original)
+        if not (np.isnan(current_x) or np.isnan(current_y)):
+            center = (int(current_x), int(current_y))
+            
+            # Draw filled circle (blue) - reduced from 8 to ~3 pixels (8/3 ≈ 2.7, rounded to 3)
+            cv2.circle(frame, center, 3, (255, 0, 0), -1)  # Blue filled circle
+            # Draw outline (black) - reduced thickness from 2 to 1
+            cv2.circle(frame, center, 3, (0, 0, 0), 1)     # Black outline
+        
+        # No frame counter text (removed as requested)
+        
+        # Write frame to output video
+        out.write(frame)
+        
+        # Progress indicator
+        frame_relative = frame_idx - indices['init']
+        if (frame_relative + 1) % 10 == 0 or frame_relative + 1 == total_frames:
+            print(f"Processed {frame_relative + 1}/{total_frames} frames")
+    
+    # Release resources
+    cap.release()
+    out.release()
+    
+    print(f"Trajectory video saved to: {save_path}")
+
 def plot_rhand_trajectory_3d(data_paths_mm, curated_paths, end_var='end', save_dir=None, tag=None, bare=False, interactive=False, smooth=False):
     """
     Plot individual R_Hand trajectories in 3D based on curated data indices.
@@ -1068,24 +1287,37 @@ def main():
     # )
 
     # Example: Multiple row processing (1-based indexing)
-    vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session006\20251105_christielab09_session006_sideCam-0000.mp4"  # Add actual video path when available
-    pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session006\20251105_christielab09_session006_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
+    # vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session006\20251105_christielab09_session006_sideCam-0000.mp4"  # Add actual video path when available
+    # pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session006\20251105_christielab09_session006_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
     
-    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session006_michelle-fixed-cam.xlsx"
+    # curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session006_michelle-fixed-cam.xlsx"
     
-    # vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000.mp4"  # Add actual video path when available
-    # pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
-    # curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251106_christielab09_session001_michelle-fixed-cam.xlsx"
-    row_indices = [8]  # Process rows 10 (10th row in Excel)
-    plot_single_reach_overlay_autotrainer(
+    vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000.mp4"  # Add actual video path when available
+    pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
+    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251106_christielab09_session001_michelle-fixed-cam.xlsx"
+    # row_indices = [8]  # Process rows 10 (10th row in Excel)
+    # plot_single_reach_overlay_autotrainer(
+    #     vid_path=vid_path,
+    #     curated_path=curated_path,
+    #     row_ndx=row_indices,  # Pass list of row numbers (1-based)
+    #     data_path_mm=data_path_mm,
+    #     pixel_data_path=pixel_data_path,  # REQUIRED: for DLC data with hand categories
+    #     save_path=save_dir,  # Save directory for multiple files
+    #     export_type='eps',  # 'png' or 'eps'
+    #     tag ='harmaline'
+    # )
+    
+    # Example: Create trajectory video (1-based indexing)
+    row_ndx_video = 10  # Create video for row 8
+    create_reach_trajectory_video(
         vid_path=vid_path,
         curated_path=curated_path,
-        row_ndx=row_indices,  # Pass list of row numbers (1-based)
+        row_ndx=row_ndx_video,  # Single row number (1-based)
         data_path_mm=data_path_mm,
         pixel_data_path=pixel_data_path,  # REQUIRED: for DLC data with hand categories
-        save_path=save_dir,  # Save directory for multiple files
-        export_type='eps',  # 'png' or 'eps'
-        tag ='harmaline'
+        save_path=os.path.join(save_dir, f'reach_video_trail_row{row_ndx_video}.mp4'),
+        fps=10,  # Output video frame rate (default is now 10 fps)
+        style="trail"  # Hand overlay + trailing trajectory
     )
     
     # plot_rhand_trajectory_2d_zx(
