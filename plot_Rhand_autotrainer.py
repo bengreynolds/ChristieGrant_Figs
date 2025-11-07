@@ -114,7 +114,7 @@ def smooth_trajectory_savgol(trajectory, window_length=11, polyorder=3):
     
     return savgol_filter(trajectory, window_length, polyorder)
 
-def plot_single_reach_overlay_autotrainer(vid_path, curated_path, row_ndx, data_path_mm, pixel_data_path, save_path):
+def plot_single_reach_overlay_autotrainer(vid_path, curated_path, row_ndx, data_path_mm, pixel_data_path, save_path, export_type='png', tag=None):
     """
     Overlay trajectories at different points of reach trajectories for autotrainer data.
     
@@ -235,13 +235,24 @@ def plot_single_reach_overlay_autotrainer(vid_path, curated_path, row_ndx, data_
         # Determine save path for this row
         if process_multiple:
             if os.path.isdir(save_path):
-                current_save_path = os.path.join(save_path, f'single_reach_overlay_row{current_row_idx}.png')
+                if tag is not None:
+                    current_save_path = os.path.join(save_path, f'single_reach_overlay_row{current_row_idx}_{tag}.{export_type}')
+                else:
+                    current_save_path = os.path.join(save_path, f'single_reach_overlay_row{current_row_idx}.{export_type}')
             else:
                 # save_path is a template, add row index to filename
                 base_path, ext = os.path.splitext(save_path)
-                current_save_path = f"{base_path}_row{current_row_idx}{ext}"
+                if tag is not None:
+                    current_save_path = f"{base_path}_row{current_row_idx}_{tag}.{export_type}"
+                else:
+                    current_save_path = f"{base_path}_row{current_row_idx}.{export_type}"
         else:
-            current_save_path = save_path
+            # For single row, replace extension with export_type
+            base_path, ext = os.path.splitext(save_path)
+            if tag is not None:
+                current_save_path = f"{base_path}_{tag}.{export_type}"
+            else:
+                current_save_path = f"{base_path}.{export_type}"
         
         # Create the overlay for this row
         _create_single_overlay(vid_path, indices, x2keep, y2keep, current_save_path)
@@ -1046,39 +1057,35 @@ def main():
     #     smooth=False  # No smoothing for comparison
     # )
     
-    plot_rhand_trajectory_2d_zx(
-        data_paths_mm=data_path_mm,
-        curated_paths=curated_path,
-        end_var='max',
-        save_dir=save_dir,
-        bare=True,
-        interactive=True,  # Enable interactive mode
-        smooth=True  # Enable smoothing
-    )
-    
-    vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000.mp4"  # Add actual video path when available
-    pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
-    
-    # Example: Single row processing (1-based indexing)
-    # row_ndx = 3  # Process row 3 (3rd row in Excel file)
-    # plot_single_reach_overlay_autotrainer(
-    #     vid_path=vid_path,
-    #     curated_path=curated_path,
-    #     row_ndx=row_ndx,
-    #     data_path_mm=data_path_mm,
-    #     pixel_data_path=pixel_data_path,  # REQUIRED: for DLC data with hand categories
-    #     save_path=os.path.join(save_dir, f'single_reach_overlay_row{row_ndx}.png')
+    # plot_rhand_trajectory_2d_zx(
+    #     data_paths_mm=data_path_mm,
+    #     curated_paths=curated_path,
+    #     end_var='max',
+    #     save_dir=save_dir,
+    #     bare=True,
+    #     interactive=True,  # Enable interactive mode
+    #     smooth=True  # Enable smoothing
     # )
-    
+
     # Example: Multiple row processing (1-based indexing)
-    row_indices = [3, 5, 7]  # Process rows 3, 5, and 7 (3rd, 5th, and 7th rows in Excel)
+    vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session006\20251105_christielab09_session006_sideCam-0000.mp4"  # Add actual video path when available
+    pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session006\20251105_christielab09_session006_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
+    
+    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session006_michelle-fixed-cam.xlsx"
+    
+    # vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000.mp4"  # Add actual video path when available
+    # pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
+    # curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251106_christielab09_session001_michelle-fixed-cam.xlsx"
+    row_indices = [8]  # Process rows 10 (10th row in Excel)
     plot_single_reach_overlay_autotrainer(
         vid_path=vid_path,
         curated_path=curated_path,
         row_ndx=row_indices,  # Pass list of row numbers (1-based)
         data_path_mm=data_path_mm,
         pixel_data_path=pixel_data_path,  # REQUIRED: for DLC data with hand categories
-        save_path=save_dir  # Save directory for multiple files
+        save_path=save_dir,  # Save directory for multiple files
+        export_type='eps',  # 'png' or 'eps'
+        tag ='harmaline'
     )
     
     # plot_rhand_trajectory_2d_zx(
