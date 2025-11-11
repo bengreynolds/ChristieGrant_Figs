@@ -9,6 +9,56 @@ from scipy.ndimage import gaussian_filter1d
 import cv2
 from scipy.signal import savgol_filter
 
+def apply_gamma_correction(image, gamma):
+    """Apply gamma correction to brighten/darken image."""
+    if gamma == 1.0:
+        return image
+    
+    # Build lookup table for gamma correction
+    inv_gamma = 1.0 / gamma
+    table = np.array([((i / 255.0) ** inv_gamma) * 255 for i in np.arange(0, 256)]).astype("uint8")
+    
+    # Apply gamma correction
+    return cv2.LUT(image, table)
+
+def apply_sharpening(image):
+    """Apply sharpening filter to improve image clarity using kernel convolution."""
+    # Define sharpening kernel
+    kernel = np.array([[-1, -1, -1],
+                       [-1,  9, -1], 
+                       [-1, -1, -1]])
+    
+    # Apply sharpening filter
+    sharpened = cv2.filter2D(image, -1, kernel)
+    return sharpened
+
+def apply_gaussian_sharpening(image):
+    """Apply sharpening using Gaussian blur and unsharp mask technique."""
+    # Create Gaussian blurred version
+    blurred = cv2.GaussianBlur(image, (0, 0), 3)
+    
+    # Apply unsharp mask: original * 1.5 - blurred * 0.5
+    sharpened = cv2.addWeighted(image, 1.5, blurred, -0.5, 0)
+    
+    return sharpened
+
+def process_frame(frame, gamma=1.0, sharpen=False, sharpen_method="kernel"):
+    """Apply image processing to a video frame."""
+    processed_frame = frame.copy()
+    
+    # Apply gamma correction
+    if gamma != 1.0:
+        processed_frame = apply_gamma_correction(processed_frame, gamma)
+    
+    # Apply sharpening
+    if sharpen:
+        if sharpen_method == "gaussian":
+            processed_frame = apply_gaussian_sharpening(processed_frame)
+        else:  # default to "kernel"
+            processed_frame = apply_sharpening(processed_frame)
+    
+    return processed_frame
+
 def smooth_trajectory(x_coords, y_coords, z_coords, interp_points=100, sigma=2.0):
     """
     Smooth trajectory by interpolating and applying Gaussian filter.
@@ -114,7 +164,7 @@ def smooth_trajectory_savgol(trajectory, window_length=11, polyorder=3):
     
     return savgol_filter(trajectory, window_length, polyorder)
 
-def plot_single_reach_overlay_autotrainer(vid_path, curated_path, row_ndx, data_path_mm, pixel_data_path, save_path, export_type='png', tag=None):
+def plot_single_reach_overlay_autotrainer(vid_path, curated_path, row_ndx, data_path_mm, pixel_data_path, save_path, export_type='png', tag=None, gamma=1.0, sharpen=False, sharpen_method="kernel"):
     """
     Overlay trajectories at different points of reach trajectories for autotrainer data.
     
@@ -125,6 +175,11 @@ def plot_single_reach_overlay_autotrainer(vid_path, curated_path, row_ndx, data_
         data_path_mm: Path to H5 file with 3D mm data (autotrainer format)
         pixel_data_path: Path to pixel data file (for DLC data with hand categories) - REQUIRED
         save_path: Path to save the output figure (for single row) or directory (for multiple rows)
+        export_type: File format for exported figure ('png', 'svg', etc.)
+        tag: Optional tag to append to filename
+        gamma: Gamma correction factor (default=1.0, >1.0 brightens, <1.0 darkens)
+        sharpen: Whether to apply sharpening filter to improve image clarity (default=False)
+        sharpen_method: Sharpening method - "kernel" (convolution) or "gaussian" (unsharp mask)
         
     Note:
         Row indexing uses 1-based numbering (row 1 = first row in Excel file).
@@ -255,10 +310,21 @@ def plot_single_reach_overlay_autotrainer(vid_path, curated_path, row_ndx, data_
                 current_save_path = f"{base_path}.{export_type}"
         
         # Create the overlay for this row
-        _create_single_overlay(vid_path, indices, x2keep, y2keep, current_save_path)
+        _create_single_overlay(vid_path, indices, x2keep, y2keep, current_save_path, gamma, sharpen, sharpen_method)
 
-def _create_single_overlay(vid_path, indices, x2keep, y2keep, save_path):
-    """Helper function to create a single overlay figure."""
+def _create_single_overlay(vid_path, indices, x2keep, y2keep, save_path, gamma=1.0, sharpen=False, sharpen_method="kernel"):
+    """
+    Helper function to create a single overlay figure.
+    
+    Args:
+        vid_path: Path to video file
+        indices: Dictionary with frame indices for 'init', 'max', 'end'
+        x2keep, y2keep: Coordinates arrays for trajectory
+        save_path: Path to save the output figure
+        gamma: Gamma correction factor (default=1.0, >1.0 brightens, <1.0 darkens)
+        sharpen: Whether to apply sharpening filter to improve image clarity (default=False)
+        sharpen_method: Sharpening method - "kernel" (convolution) or "gaussian" (unsharp mask)
+    """
     # Create figure layout
     fig, axes = plt.subplots(1, 3, figsize=(18, 6))
     
@@ -286,6 +352,9 @@ def _create_single_overlay(vid_path, indices, x2keep, y2keep, save_path):
             ax.set_title(f"Frame {frame_idx} not found")
             ax.axis('off')
             continue
+        
+        # Apply image processing (gamma correction and/or sharpening)
+        frame = process_frame(frame, gamma=gamma, sharpen=sharpen, sharpen_method=sharpen_method)
         
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         ax.imshow(frame_rgb)
@@ -364,7 +433,7 @@ def _create_single_overlay(vid_path, indices, x2keep, y2keep, save_path):
     
     print(f"Single reach overlay saved to: {save_path}")
 
-def create_reach_trajectory_video(vid_path, curated_path, row_ndx, data_path_mm, pixel_data_path, save_path, fps=10, style="simple"):
+def create_reach_trajectory_video(vid_path, curated_path, row_ndx, data_path_mm, pixel_data_path, save_path, fps=10, style="simple", gamma=1.0, sharpen=False, sharpen_method="kernel"):
     """
     Create a video with right hand overlay and optional trailing trajectory for reach trajectories.
     
@@ -377,6 +446,9 @@ def create_reach_trajectory_video(vid_path, curated_path, row_ndx, data_path_mm,
         save_path: Path to save the output video (for single row) or directory (for multiple rows)
         fps: Frames per second for output video
         style: Video style - "simple" (hand overlay only) or "trail" (hand overlay + trailing trajectory)
+        gamma: Gamma correction factor (default=1.0, >1.0 brightens, <1.0 darkens)
+        sharpen: Whether to apply sharpening filter to improve image clarity (default=False)
+        sharpen_method: Sharpening method - "kernel" (convolution) or "gaussian" (unsharp mask)
         
     Note:
         Row indexing uses 1-based numbering (row 1 = first row in Excel file).
@@ -485,10 +557,23 @@ def create_reach_trajectory_video(vid_path, curated_path, row_ndx, data_path_mm,
             current_save_path = save_path
         
         # Create the video for this row
-        _create_trajectory_video(vid_path, indices, x2keep, y2keep, current_save_path, fps, style)
+        _create_trajectory_video(vid_path, indices, x2keep, y2keep, current_save_path, fps, style, gamma, sharpen, sharpen_method)
 
-def _create_trajectory_video(vid_path, indices, x2keep, y2keep, save_path, fps, style):
-    """Helper function to create a single trajectory video."""
+def _create_trajectory_video(vid_path, indices, x2keep, y2keep, save_path, fps, style, gamma=1.0, sharpen=False, sharpen_method="kernel"):
+    """
+    Helper function to create a single trajectory video.
+    
+    Args:
+        vid_path: Path to video file
+        indices: Dictionary with frame indices for 'init', 'max', 'end'
+        x2keep, y2keep: Coordinates arrays for trajectory
+        save_path: Path to save the output video
+        fps: Frames per second for output video
+        style: Video style - "simple" or "trail"
+        gamma: Gamma correction factor (default=1.0, >1.0 brightens, <1.0 darkens)
+        sharpen: Whether to apply sharpening filter to improve image clarity (default=False)
+        sharpen_method: Sharpening method - "kernel" (convolution) or "gaussian" (unsharp mask)
+    """
     # Open input video
     cap = cv2.VideoCapture(vid_path)
     if not cap.isOpened():
@@ -524,6 +609,9 @@ def _create_trajectory_video(vid_path, indices, x2keep, y2keep, save_path, fps, 
         if not ret:
             print(f"Warning: Could not read frame {frame_idx}")
             continue
+        
+        # Apply image processing (gamma correction and/or sharpening)
+        frame = process_frame(frame, gamma=gamma, sharpen=sharpen, sharpen_method=sharpen_method)
         
         # Get current hand position
         current_x = x2keep[frame_idx]
@@ -1308,7 +1396,7 @@ def main():
     # )
     
     # Example: Create trajectory video (1-based indexing)
-    row_ndx_video = 10  # Create video for row 8
+    row_ndx_video = 10  # Create video for row 10
     create_reach_trajectory_video(
         vid_path=vid_path,
         curated_path=curated_path,
@@ -1317,7 +1405,10 @@ def main():
         pixel_data_path=pixel_data_path,  # REQUIRED: for DLC data with hand categories
         save_path=os.path.join(save_dir, f'reach_video_trail_row{row_ndx_video}.mp4'),
         fps=10,  # Output video frame rate (default is now 10 fps)
-        style="trail"  # Hand overlay + trailing trajectory
+        style="trail",  # Hand overlay + trailing trajectory
+        gamma=1.2,  # Brighten images (>1.0 brightens, <1.0 darkens, 1.0=no change)
+        sharpen=True,  # Apply sharpening filter for clearer images
+        sharpen_method="gaussian"  # Use Gaussian unsharp mask ("kernel" or "gaussian")
     )
     
     # plot_rhand_trajectory_2d_zx(
