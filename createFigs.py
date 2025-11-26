@@ -8,6 +8,56 @@ import cv2
 from scipy.signal import savgol_filter
 from matplotlib.lines import Line2D
 
+def apply_gamma_correction(image, gamma):
+    """Apply gamma correction to brighten/darken image."""
+    if gamma == 1.0:
+        return image
+    
+    # Build lookup table for gamma correction
+    inv_gamma = 1.0 / gamma
+    table = np.array([((i / 255.0) ** inv_gamma) * 255 for i in np.arange(0, 256)]).astype("uint8")
+    
+    # Apply gamma correction
+    return cv2.LUT(image, table)
+
+def apply_sharpening(image):
+    """Apply sharpening filter to improve image clarity using kernel convolution."""
+    # Define sharpening kernel
+    kernel = np.array([[-1, -1, -1],
+                       [-1,  9, -1], 
+                       [-1, -1, -1]])
+    
+    # Apply sharpening filter
+    sharpened = cv2.filter2D(image, -1, kernel)
+    return sharpened
+
+def apply_gaussian_sharpening(image):
+    """Apply sharpening using Gaussian blur and unsharp mask technique."""
+    # Create Gaussian blurred version
+    blurred = cv2.GaussianBlur(image, (0, 0), 3)
+    
+    # Apply unsharp mask: original * 1.5 - blurred * 0.5
+    sharpened = cv2.addWeighted(image, 1.5, blurred, -0.5, 0)
+    
+    return sharpened
+
+def process_frame(frame, gamma=1.0, sharpen=False, sharpen_method="kernel"):
+    """Apply image processing to a video frame."""
+    processed_frame = frame.copy()
+    
+    # Apply gamma correction
+    if gamma != 1.0:
+        processed_frame = apply_gamma_correction(processed_frame, gamma)
+    
+    # Apply sharpening
+    if sharpen:
+        if sharpen_method == "gaussian":
+            processed_frame = apply_gaussian_sharpening(processed_frame)
+        else:  # default to "kernel"
+            processed_frame = apply_sharpening(processed_frame)
+    
+    return processed_frame
+
 def extract_indices(curated_path, reachndx=34):
     """Extract frame indices from the curated data file."""
     curated_data = pd.read_excel(curated_path)
@@ -622,65 +672,294 @@ def plot_reach_trajectories_with_video(hand, pellet, indices, video_path, save_p
     plt.close()
     cap.release()
 
+def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, frame_number, save_path, export_type='png', gamma=1.0, sharpen=False, sharpen_method="kernel"):
+    """
+    Create an overlay figure showing a specific frame with hand trajectory from reach init to that frame,
+    plus pellet location overlay. Adapted for createFigs.py data structure.
+    
+    Args:
+        vid_path: Path to video file
+        data_path_mm: Path to H5 file with 3D mm data (for pellet coordinates)
+        pixel_data_path: Path to H5 file with pixel data (DLC format)
+        curated_path: Path to curator Excel file
+        frame_number: Specific frame number to display (0-based indexing)
+        save_path: Path to save the output figure
+        export_type: File format for exported figure ('png', 'eps', 'svg', etc.)
+        gamma: Gamma correction factor (default=1.0, >1.0 brightens, <1.0 darkens)
+        sharpen: Whether to apply sharpening filter to improve image clarity (default=False)
+        sharpen_method: Sharpening method - "kernel" (convolution) or "gaussian" (unsharp mask)
+    
+    Returns:
+        None (saves figure to save_path)
+    """
+    # Load curator data
+    curated_data = pd.read_excel(curated_path)
+    
+    # Find the closest reach that contains this frame
+    best_row = None
+    min_distance = float('inf')
+    
+    for idx, row in curated_data.iterrows():
+        reach_init = int(row['reachInit'])
+        reach_end = int(row['reachEnd'])
+        
+        # Check if frame is within this reach
+        if reach_init <= frame_number <= reach_end:
+            # Frame is within reach - this is ideal
+            best_row = row
+            break
+        else:
+            # Calculate distance to this reach
+            distance = min(abs(frame_number - reach_init), abs(frame_number - reach_end))
+            if distance < min_distance:
+                min_distance = distance
+                best_row = row
+    
+    if best_row is None:
+        print(f"Error: No curator data available")
+        return
+    
+    reach_init = int(best_row['reachInit'])
+    reach_end = int(best_row['reachEnd'])
+    
+    print(f"Using reach from frame {reach_init} to {reach_end} for target frame {frame_number}")
+    
+    # Load pixel data (DLC format)
+    print("Loading hand trajectory data...")
+    pixel_data = pd.read_hdf(pixel_data_path)
+    is_dlc = 'DLC' in pixel_data_path or isinstance(pixel_data.columns, pd.MultiIndex)
+    
+    if is_dlc and isinstance(pixel_data.columns, pd.MultiIndex):
+        scorer = pixel_data.columns.levels[0][0]
+        print(f"DLC data detected, using scorer: {scorer}")
+        
+        # Look for right hand categories
+        available_bodyparts = pixel_data.columns.get_level_values(1).unique()
+        rh_categories = [bp for bp in available_bodyparts if ('RH_' in bp or 'SdH_' in bp or 'FtH_' in bp) and 'hand' not in bp.lower()]
+        
+        if not rh_categories:
+            # Fallback to any hand-related bodyparts
+            rh_categories = [bp for bp in available_bodyparts if 'hand' in bp.lower()]
+            
+        if not rh_categories:
+            print("Warning: No hand bodyparts found, using first available bodypart")
+            rh_categories = [available_bodyparts[0]]
+        
+        print(f"Found hand bodyparts: {rh_categories}")
+        
+        # Extract coordinates using likelihood-based selection
+        likelihood_array = np.array([pixel_data[scorer][cat]['likelihood'].values for cat in rh_categories]).T
+        x_array = np.array([pixel_data[scorer][cat]['x'].values for cat in rh_categories]).T
+        y_array = np.array([pixel_data[scorer][cat]['y'].values for cat in rh_categories]).T
+        
+        col_index = np.argmax(likelihood_array, axis=1)
+        row_index = np.arange(len(pixel_data))
+        x2keep = x_array[row_index, col_index]
+        y2keep = y_array[row_index, col_index]
+        
+        # Get pellet coordinates if available
+        if 'Pellet' in available_bodyparts:
+            pellet_x_pixel = pixel_data[scorer]['Pellet']['x'].values[frame_number]
+            pellet_y_pixel = pixel_data[scorer]['Pellet']['y'].values[frame_number]
+            print(f"Pellet location from pixel data: ({pellet_x_pixel:.1f}, {pellet_y_pixel:.1f}) pixels")
+        else:
+            # Try to get from 3D data and estimate pixel location
+            try:
+                mm_data = pd.read_hdf(data_path_mm)
+                # This is a placeholder - you'd need proper calibration
+                pellet_x_pixel = 200  # Placeholder
+                pellet_y_pixel = 200  # Placeholder
+                print("Warning: Pellet coordinates from 3D data require calibration")
+            except:
+                pellet_x_pixel = 100  # Fallback placeholder
+                pellet_y_pixel = 100  # Fallback placeholder
+                print("Warning: Using placeholder pellet coordinates")
+    else:
+        print("Error: Expected DLC format with MultiIndex columns")
+        return
+    
+    # Create the overlay figure
+    fig, ax = plt.subplots(1, 1, figsize=(12, 8))
+    
+    # Open video and get the target frame
+    cap = cv2.VideoCapture(vid_path)
+    if not cap.isOpened():
+        print(f"Error: Could not open video file {vid_path}")
+        return
+    
+    # Get target frame
+    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_number)
+    ret, frame = cap.read()
+    
+    if not ret:
+        print(f"Error: Could not read frame {frame_number}")
+        cap.release()
+        return
+    
+    # Apply image processing
+    frame = process_frame(frame, gamma=gamma, sharpen=sharpen, sharpen_method=sharpen_method)
+    
+    # Convert frame to RGB and display
+    frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    ax.imshow(frame_rgb)
+    
+    # Plot hand trajectory from reach_init to current frame
+    if frame_number >= reach_init:
+        traj_start = max(reach_init, 0)
+        traj_end = min(frame_number, len(x2keep) - 1)
+        
+        if traj_end > traj_start:
+            traj_x = x2keep[traj_start:traj_end+1]
+            traj_y = y2keep[traj_start:traj_end+1]
+            
+            # Remove NaN values
+            valid_mask = ~(np.isnan(traj_x) | np.isnan(traj_y))
+            traj_x_clean = traj_x[valid_mask]
+            traj_y_clean = traj_y[valid_mask]
+            
+            if len(traj_x_clean) > 3:
+                # Apply smoothing to trajectory using existing smooth_trajectory function
+                traj_combined = np.column_stack([traj_x_clean, traj_y_clean, np.zeros(len(traj_x_clean))])
+                traj_smooth = smooth_trajectory(traj_combined)
+                traj_x_smooth = traj_smooth[:, 0]
+                traj_y_smooth = traj_smooth[:, 1]
+                
+                # Plot trajectory
+                ax.plot(traj_x_smooth, traj_y_smooth, color='orange', linewidth=3, alpha=0.8, label='Hand Trajectory')
+            else:
+                ax.plot(traj_x_clean, traj_y_clean, color='orange', linewidth=3, alpha=0.8, label='Hand Trajectory')
+    
+    # Plot current hand position
+    if frame_number < len(x2keep) and not (np.isnan(x2keep[frame_number]) or np.isnan(y2keep[frame_number])):
+        ax.scatter(x2keep[frame_number], y2keep[frame_number], 
+                  color='red', s=150, edgecolors='black', linewidth=2, 
+                  zorder=5, label='Current Hand Position')
+    
+    # Plot reach init position
+    if reach_init < len(x2keep) and not (np.isnan(x2keep[reach_init]) or np.isnan(y2keep[reach_init])):
+        ax.scatter(x2keep[reach_init], y2keep[reach_init], 
+                  color='green', s=150, edgecolors='black', linewidth=2, 
+                  zorder=5, label='Reach Init')
+    
+    # Plot pellet location
+    if not (np.isnan(pellet_x_pixel) or np.isnan(pellet_y_pixel)):
+        ax.scatter(pellet_x_pixel, pellet_y_pixel, 
+                  color='yellow', s=200, edgecolors='black', linewidth=2,
+                  marker='*', zorder=6, label='Pellet')
+    
+    # Add title and labels
+    ax.set_title(f'Reach Trajectory Overlay - Frame {frame_number}\n'
+                f'Trajectory from Frame {reach_init} to {frame_number}', fontsize=14)
+    ax.legend(loc='upper right', fontsize=10)
+    ax.axis('off')
+    
+    # Ensure save path has correct extension for export type
+    base_path, _ = os.path.splitext(save_path)
+    final_save_path = f"{base_path}.{export_type}"
+    
+    # Save figure
+    plt.tight_layout()
+    plt.savefig(final_save_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    
+    # Cleanup
+    cap.release()
+    
+    print(f"Reach end overlay saved to: {final_save_path}")
+
 def main():
     # File paths
-    vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_sideCam-0000_264.mp4"
-    data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_filt_data.h5"
-    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_sideCam-0000DLC_resnet50_Reach2PDec5shuffle1_1030000.h5"
-    curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20230913_christie2P_session007_ChristieGrantFigures.xlsx"
-    save_path = r"Z:\PHYS\ChristieLab\Data\BR\Lab-Projects\ChristieGrant_Figs"
-    id = '20230913_christie2P_session007'
+    # vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_sideCam-0000_264.mp4"
+    # data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_filt_data.h5"
+    # data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_sideCam-0000DLC_resnet50_Reach2PDec5shuffle1_1030000.h5"
+    # curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20230913_christie2P_session007_ChristieGrantFigures.xlsx"
+    # save_path = r"Z:\PHYS\ChristieLab\Data\BR\Lab-Projects\ChristieGrant_Figs"
+    # id = '20230913_christie2P_session007'
     
-    vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_sideCam-0000.mp4"
-    data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_filt_data.h5"
-    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_sideCam-0000DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
-    curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20241010_christie2P_session001_ChristieGrantFigures.xlsx"
-    id = '20241010_christie2P_session001'
+    # vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_sideCam-0000.mp4"
+    # data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_filt_data.h5"
+    # data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_sideCam-0000DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
+    # curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20241010_christie2P_session001_ChristieGrantFigures.xlsx"
+    # id = '20241010_christie2P_session001'
     
-    vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_sideCam-0000.mp4"
-    data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_filt_data.h5"
-    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_sideCam-0000DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
-    curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20241021_christie2P_session003_ChristieGrantFigures.xlsx"
-    id = '20241021_christie2P_session003'
+    # vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_sideCam-0000.mp4"
+    # data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_filt_data.h5"
+    # data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_sideCam-0000DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
+    # curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20241021_christie2P_session003_ChristieGrantFigures.xlsx"
+    # id = '20241021_christie2P_session003'
     
-    vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20240808\christie2P\session004\20240808_christie2P_session004_sideCam-0000_264.mp4"
-    data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20240808\christie2P\session004\20240808_christie2P_session004_filt_data.h5"
-    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20240808\christie2P\session004\20240808_christie2P_session004_sideCam-0000_264DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
-    curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20240808_christie2P_session004_ChristieGrantFigures.xlsx"
-    id = '20240808_christie2P_session004'
+    # vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20240808\christie2P\session004\20240808_christie2P_session004_sideCam-0000_264.mp4"
+    # data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20240808\christie2P\session004\20240808_christie2P_session004_filt_data.h5"
+    # data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20240808\christie2P\session004\20240808_christie2P_session004_sideCam-0000_264DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
+    # curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20240808_christie2P_session004_ChristieGrantFigures.xlsx"
+    # id = '20240808_christie2P_session004'
     
-    vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_left.mp4"
-    data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_filtered3D.h5"
-    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_filtered3D.h5"
-    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251023_christielab09_session002_michelle-fixed-cam.xlsx"
-    id = '20251023_christielab09_session002'
+    # vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_left.mp4"
+    # data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_filtered3D.h5"
+    # data_path_pixels = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_filtered3D.h5"
+    # curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251023_christielab09_session002_michelle-fixed-cam.xlsx"
+    # id = '20251023_christielab09_session002'
 
-    # Extract indices from curated data
-    reach_ndx = 2  # Example reach index, can be adjusted
-    indices = extract_indices(curated_path, reachndx=reach_ndx)
+    # # Extract indices from curated data
+    # reach_ndx = 2  # Example reach index, can be adjusted
+    # indices = extract_indices(curated_path, reachndx=reach_ndx)
     
-    # Process 3D plot data (mm data)
-    data_mm = pd.read_hdf(data_path_mm)
-    is_dlc_mm = 'DLC' in data_path_mm
-    scorer_mm = data_mm.columns.levels[0][0] if is_dlc_mm else None
-    succ_trajectories, fail_trajectories = get_3d_trajectories(data_mm, curated_path, is_dlc_mm, scorer_mm)
+    # # Process 3D plot data (mm data)
+    # data_mm = pd.read_hdf(data_path_mm)
+    # is_dlc_mm = 'DLC' in data_path_mm
+    # scorer_mm = data_mm.columns.levels[0][0] if is_dlc_mm else None
+    # succ_trajectories, fail_trajectories = get_3d_trajectories(data_mm, curated_path, is_dlc_mm, scorer_mm)
     
-    # Process video overlay data (pixel data)
-    data_pixels = pd.read_hdf(data_path_pixels)
-    is_dlc_pixels = 'DLC' in data_path_pixels
-    scorer_pixels = data_pixels.columns.levels[0][0] if is_dlc_pixels else None
-    hand, pellet = get_trajectory_points(data_pixels, indices, is_dlc_pixels, scorer_pixels)
+    # # Process video overlay data (pixel data)
+    # data_pixels = pd.read_hdf(data_path_pixels)
+    # is_dlc_pixels = 'DLC' in data_path_pixels
+    # scorer_pixels = data_pixels.columns.levels[0][0] if is_dlc_pixels else None
+    # hand, pellet = get_trajectory_points(data_pixels, indices, is_dlc_pixels, scorer_pixels)
     
-    # Create plots
-    plot_3d_hand_trajectories([succ_trajectories, fail_trajectories], 
-                              os.path.join(save_path, f'{id}_3d_reaches.png'))
+    # # Create plots
+    # plot_3d_hand_trajectories([succ_trajectories, fail_trajectories], 
+    #                           os.path.join(save_path, f'{id}_3d_reaches.png'))
     
-    plot_reach_trajectories_with_video(hand, pellet, indices, vid_path,
-                                      os.path.join(save_path, f'{id}_overlayed_reach_trajectory_row{reach_ndx-2}.png'))
+    # plot_reach_trajectories_with_video(hand, pellet, indices, vid_path,
+    #                                   os.path.join(save_path, f'{id}_overlayed_reach_trajectory_row{reach_ndx-2}.png'))
     
-    # Create single reach overlay plot
-    plot_single_reach_overlay(vid_path, curated_path, reach_ndx, data_path_pixels,
-                             os.path.join(save_path, f'{id}_single_reach_overlay_row{reach_ndx}.png'))
+    # # Create single reach overlay plot
+    # plot_single_reach_overlay(vid_path, curated_path, reach_ndx, data_path_pixels,
+    #                          os.path.join(save_path, f'{id}_single_reach_overlay_row{reach_ndx}.png'))
+    vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251119\christie2P\session002\20251119_christie2P_session002_sideCam-0000.mp4"
+    data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251119\christie2P\session002\20251119_christie2P_session002_filt_data.h5"
+    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251119\christie2P\session002\20251119_christie2P_session002_sideCam-0000DLC_resnet50_Sole_Apr2025Apr25shuffle1_1030000.h5"
+    curated_path = r"C:\Users\reynoben\Documents\Curators\testSole\20251119_christie2P_session002_testSole.xlsx"
+    id = '20251119_christie2P_session002'
+    target_frame = 7850  # Frame number to analyze (0-based indexing)
+    
+    vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_sideCam-0000.mp4"
+    data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_filt_data.h5"
+    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_sideCam-0000DLC_resnet50_Sole_Apr2025Apr25shuffle1_1030000.h5"
+    curated_path = r"C:\Users\reynoben\Documents\Curators\testSole\20251120_christie2P_session004_testSole.xlsx"
+    id = '20251120_christie2P_session004'
+    target_frame = 207418  # Frame number to analyze (0-based indexing)
+    
+    vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251124\christie2P\session001\20251124_christie2P_session001_sideCam-0000.mp4"
+    data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251124\christie2P\session001\20251124_christie2P_session001_filt_data.h5"
+    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251124\christie2P\session001\20251124_christie2P_session001_sideCam-0000DLC_resnet50_Sole_Apr2025Apr25shuffle1_1030000.h5"
+    curated_path = r"C:\Users\reynoben\Documents\Curators\testSole\20251124_christie2P_session001_testSole.xlsx"
+    id = '20251124_christie2P_session001'
+    target_frame = 33630 # Frame number to analyze (0-based indexing)
+    
+    save_path = r"Z:\PHYS\ChristieLab\Data\BR\Lab-Projects\ChristieGrant_Figs"
+    
+    # Example: Create reach end overlay for specific frame
+
+    reach_end_overlay(
+        vid_path=vid_path,
+        data_path_mm=data_path_mm,
+        pixel_data_path=data_path_pixels,
+        curated_path=curated_path,
+        frame_number=target_frame,
+        save_path=os.path.join(save_path, f'{id}_reach_end_overlay_frame{target_frame}'),
+        export_type='png',  # 'png', 'eps', 'svg', 'pdf', etc.
+    )
 
 if __name__ == "__main__":
     main()
