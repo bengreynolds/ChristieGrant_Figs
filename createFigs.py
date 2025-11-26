@@ -837,11 +837,14 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
         traj_y_clean = traj_y[valid_mask]
         
         if len(traj_x_clean) > 3:
-            # Apply smoothing to trajectory using existing smooth_trajectory function
-            traj_combined = np.column_stack([traj_x_clean, traj_y_clean, np.zeros(len(traj_x_clean))])
-            traj_smooth = smooth_trajectory(traj_combined)
-            traj_x_smooth = traj_smooth[:, 0]
-            traj_y_smooth = traj_smooth[:, 1]
+            # Apply smoothing to trajectory separately for x and y coordinates
+            try:
+                traj_x_smooth = smooth_trajectory(traj_x_clean)
+                traj_y_smooth = smooth_trajectory(traj_y_clean)
+            except:
+                # If smoothing fails, use original coordinates
+                traj_x_smooth = traj_x_clean
+                traj_y_smooth = traj_y_clean
             
             # Plot trajectory
             ax.plot(traj_x_smooth, traj_y_smooth, color='orange', linewidth=3, alpha=0.8, label=traj_label)
