@@ -1154,12 +1154,28 @@ def main():
     # id = '20251120_christie2P_session004'
     # target_frame = 207418  # Frame number to analyze (0-based indexing)
     
-    vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251124\christie2P\session001\20251124_christie2P_session001_sideCam-0000.mp4"
-    data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251124\christie2P\session001\20251124_christie2P_session001_filt_data.h5"
-    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251124\christie2P\session001\20251124_christie2P_session001_sideCam-0000DLC_resnet50_Apr2025Apr25shuffle1_1030000.h5"
-    curated_path = r"C:\Users\reynoben\Documents\Curators\testSole\20251124_christie2P_session001_testSole.xlsx"
-    id = '20251124_christie2P_session001'
-    target_frame = 33630 # Frame number to analyze (0-based indexing)
+    # Simplified path configuration
+    base_data_dir = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training"
+    base_curator_dir = r"C:\Users\reynoben\Documents\Curators\testSole"
+    
+    # Session details
+    date = "20251124"
+    subject = "christie2P"
+    session = "session001"
+    dlc_model = "DLC_resnet50_Apr2025Apr25shuffle1_1030000"
+    curator_suffix = "testSole"
+    target_frame = 33630  # Frame number to analyze (0-based indexing)
+    
+    # Auto-generate paths
+    year = date[:4]
+    session_id = f"{date}_{subject}_{session}"
+    session_dir = os.path.join(base_data_dir, year, date, subject, session)
+    
+    vid_path = os.path.join(session_dir, f"{session_id}_sideCam-0000.mp4")
+    data_path_mm = os.path.join(session_dir, f"{session_id}_filt_data.h5")
+    data_path_pixels = os.path.join(session_dir, f"{session_id}_sideCam-0000{dlc_model}.h5")
+    curated_path = os.path.join(base_curator_dir, f"{session_id}_{curator_suffix}.xlsx")
+    id = session_id
     
     save_path = r"Z:\PHYS\ChristieLab\Data\BR\Lab-Projects\ChristieGrant_Figs"
     
