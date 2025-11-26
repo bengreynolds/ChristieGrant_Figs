@@ -1327,6 +1327,7 @@ def main():
     """
     Example usage of the plotting functions.
     """
+   
     # # Single session example
     data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session004\20251105_christielab09_session004_filtered3D.h5"
     curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session004_michelle-fixed-cam.xlsx"
@@ -1340,16 +1341,19 @@ def main():
     # curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session006_michelle-fixed-cam.xlsx"
     # save_dir = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam"
     
+    data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_filtered3D.h5"  # Add actual video path when available
+    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251023_christielab09_session002_michelle-fixed-cam.xlsx"
+    
     # Create plots for single session (with smoothing and interactive mode examples)
-    # plot_rhand_trajectory_3d(
-    #     data_paths_mm=data_path_mm,
-    #     curated_paths=curated_path,
-    #     end_var='max',
-    #     save_dir=save_dir,
-    #     bare=True,
-    #     interactive=True,  # Enable interactive mode
-    #     smooth=True  # Enable smoothing
-    # )
+    plot_rhand_trajectory_3d(
+        data_paths_mm=data_path_mm,
+        curated_paths=curated_path,
+        end_var='max',
+        save_dir=save_dir,
+        bare=False,
+        interactive=True,  # Enable interactive mode
+        smooth=True  # Enable smoothing
+    )
     
     # Create single reach overlay plot for autotrainer data
     # Note: Autotrainer data doesn't have video files, so this would need a video path
@@ -1375,14 +1379,13 @@ def main():
     # )
 
     # Example: Multiple row processing (1-based indexing)
-    # vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session006\20251105_christielab09_session006_sideCam-0000.mp4"  # Add actual video path when available
-    # pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session006\20251105_christielab09_session006_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
-    
-    # curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251105_christielab09_session006_michelle-fixed-cam.xlsx"
-    
-    vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000.mp4"  # Add actual video path when available
-    pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
-    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251106_christielab09_session001_michelle-fixed-cam.xlsx"
+
+    vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_left.mp4"  # Add actual video path when available
+    pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_leftDLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
+    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251023_christielab09_session002_michelle-fixed-cam.xlsx"
+    # vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000.mp4"  # Add actual video path when available
+    # pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
+    # curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251106_christielab09_session001_michelle-fixed-cam.xlsx"
     # row_indices = [8]  # Process rows 10 (10th row in Excel)
     # plot_single_reach_overlay_autotrainer(
     #     vid_path=vid_path,
@@ -1396,20 +1399,20 @@ def main():
     # )
     
     # Example: Create trajectory video (1-based indexing)
-    row_ndx_video = 10  # Create video for row 10
-    create_reach_trajectory_video(
-        vid_path=vid_path,
-        curated_path=curated_path,
-        row_ndx=row_ndx_video,  # Single row number (1-based)
-        data_path_mm=data_path_mm,
-        pixel_data_path=pixel_data_path,  # REQUIRED: for DLC data with hand categories
-        save_path=os.path.join(save_dir, f'reach_video_trail_row{row_ndx_video}.mp4'),
-        fps=10,  # Output video frame rate (default is now 10 fps)
-        style="trail",  # Hand overlay + trailing trajectory
-        gamma=1.2,  # Brighten images (>1.0 brightens, <1.0 darkens, 1.0=no change)
-        sharpen=True,  # Apply sharpening filter for clearer images
-        sharpen_method="gaussian"  # Use Gaussian unsharp mask ("kernel" or "gaussian")
-    )
+    # row_ndx_video = 3  # Create video for row 10
+    # create_reach_trajectory_video(
+    #     vid_path=vid_path,
+    #     curated_path=curated_path,
+    #     row_ndx=row_ndx_video,  # Single row number (1-based)
+    #     data_path_mm=data_path_mm,
+    #     pixel_data_path=pixel_data_path,  # REQUIRED: for DLC data with hand categories
+    #     save_path=os.path.join(save_dir, f'reach_video_trail_row{row_ndx_video}.mp4'),
+    #     fps=10,  # Output video frame rate (default is now 10 fps)
+    #     style="trail",  # Hand overlay + trailing trajectory
+    #     gamma=1.7,  # Brighten images (>1.0 brightens, <1.0 darkens, 1.0=no change)
+    #     sharpen=True,  # Apply sharpening filter for clearer images
+    #     sharpen_method="gaussian"  # Use Gaussian unsharp mask ("kernel" or "gaussian")
+    # )
     
     # plot_rhand_trajectory_2d_zx(
     #     data_paths_mm=data_path_mm,
