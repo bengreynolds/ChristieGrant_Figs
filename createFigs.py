@@ -5,7 +5,9 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import proj3d
 import cv2
-from scipy.signal import savgol_filter
+from scipy.signal import savgol_filter, medfilt
+from scipy.interpolate import interp1d, UnivariateSpline
+from scipy.ndimage import uniform_filter1d, gaussian_filter1d
 from matplotlib.lines import Line2D
 
 def apply_gamma_correction(image, gamma):
@@ -212,6 +214,150 @@ def smooth_trajectory(trajectory, window_length=11, polyorder=3):
         return trajectory
     
     return savgol_filter(trajectory, window_length, polyorder)
+
+
+def detect_outliers_and_interpolate(trajectory, outlier_threshold=3.0, method='linear'):
+    """Detect outliers based on sudden jumps and interpolate them.
+    
+    Args:
+        trajectory: Array of trajectory points
+        outlier_threshold: Threshold for detecting outliers (in standard deviations of velocity)
+        method: Interpolation method ('linear', 'cubic', 'spline')
+        
+    Returns:
+        Cleaned trajectory with outliers interpolated
+    """
+    if len(trajectory) < 3:
+        return trajectory
+    
+    trajectory = np.array(trajectory)
+    
+    # Calculate velocity (differences between consecutive points)
+    velocity = np.diff(trajectory)
+    
+    # Calculate velocity statistics
+    velocity_mean = np.nanmean(velocity)
+    velocity_std = np.nanstd(velocity)
+    
+    # Detect outliers based on velocity
+    outlier_mask = np.abs(velocity - velocity_mean) > (outlier_threshold * velocity_std)
+    
+    # Convert to indices (outlier points are at i+1 for velocity at i)
+    outlier_indices = np.where(outlier_mask)[0] + 1
+    
+    if len(outlier_indices) == 0:
+        return trajectory
+    
+    # Create a copy of trajectory for cleaning
+    cleaned_trajectory = trajectory.copy()
+    
+    # Get valid (non-outlier) points for interpolation
+    valid_mask = np.ones(len(trajectory), dtype=bool)
+    valid_mask[outlier_indices] = False
+    
+    if np.sum(valid_mask) < 2:  # Need at least 2 valid points for interpolation
+        return trajectory
+    
+    # Interpolate outlier points
+    valid_indices = np.where(valid_mask)[0]
+    valid_values = trajectory[valid_mask]
+    
+    if method == 'linear':
+        interpolator = interp1d(valid_indices, valid_values, kind='linear', 
+                               bounds_error=False, fill_value='extrapolate')
+    elif method == 'cubic' and len(valid_indices) >= 4:
+        interpolator = interp1d(valid_indices, valid_values, kind='cubic', 
+                               bounds_error=False, fill_value='extrapolate')
+    elif method == 'spline' and len(valid_indices) >= 4:
+        interpolator = UnivariateSpline(valid_indices, valid_values, s=0)
+    else:
+        # Fallback to linear if not enough points for higher order methods
+        interpolator = interp1d(valid_indices, valid_values, kind='linear', 
+                               bounds_error=False, fill_value='extrapolate')
+    
+    # Replace outlier points with interpolated values
+    cleaned_trajectory[outlier_indices] = interpolator(outlier_indices)
+    
+    print(f"Interpolated {len(outlier_indices)} outlier points using {method} interpolation")
+    
+    return cleaned_trajectory
+
+
+def smooth_trajectory_advanced(trajectory, method='savgol', **kwargs):
+    """Apply various smoothing methods to trajectory data.
+    
+    Args:
+        trajectory: Array of trajectory points to smooth
+        method: Smoothing method ('savgol', 'gaussian', 'median', 'moving_average', 'spline')
+        **kwargs: Method-specific parameters
+        
+    Returns:
+        Smoothed trajectory data
+    """
+    trajectory = np.array(trajectory)
+    
+    if len(trajectory) < 3:
+        return trajectory
+    
+    # Remove NaN values for processing
+    valid_mask = ~np.isnan(trajectory)
+    if not np.any(valid_mask):
+        return trajectory
+    
+    valid_trajectory = trajectory[valid_mask]
+    valid_indices = np.where(valid_mask)[0]
+    
+    if len(valid_trajectory) < 3:
+        return trajectory
+    
+    if method == 'savgol':
+        window_length = kwargs.get('window_length', 11)
+        polyorder = kwargs.get('polyorder', 3)
+        
+        # Ensure window length is odd and valid
+        if window_length % 2 == 0:
+            window_length += 1
+        window_length = min(window_length, len(valid_trajectory))
+        if window_length < 3:
+            window_length = 3
+        polyorder = min(polyorder, window_length - 1)
+        
+        smoothed = savgol_filter(valid_trajectory, window_length, polyorder)
+        
+    elif method == 'gaussian':
+        sigma = kwargs.get('sigma', 2.0)
+        smoothed = gaussian_filter1d(valid_trajectory, sigma)
+        
+    elif method == 'median':
+        kernel_size = kwargs.get('kernel_size', 5)
+        kernel_size = min(kernel_size, len(valid_trajectory))
+        if kernel_size % 2 == 0:
+            kernel_size += 1
+        smoothed = medfilt(valid_trajectory, kernel_size)
+        
+    elif method == 'moving_average':
+        window_size = kwargs.get('window_size', 5)
+        smoothed = uniform_filter1d(valid_trajectory, size=window_size)
+        
+    elif method == 'spline':
+        smoothing_factor = kwargs.get('smoothing_factor', None)
+        if len(valid_trajectory) >= 4:
+            # Create spline interpolator
+            spline = UnivariateSpline(valid_indices, valid_trajectory, s=smoothing_factor)
+            smoothed = spline(valid_indices)
+        else:
+            # Fallback to linear interpolation for few points
+            smoothed = valid_trajectory
+            
+    else:
+        print(f"Unknown smoothing method: {method}. Using original trajectory.")
+        return trajectory
+    
+    # Reconstruct full trajectory with smoothed values
+    result = trajectory.copy()
+    result[valid_mask] = smoothed
+    
+    return result
 
 def plot_3d_hand_trajectories(data, save_path):
     """Plot 3D hand trajectories without axes or text labels, filtering by z-value criteria and y-value distribution."""
@@ -672,7 +818,7 @@ def plot_reach_trajectories_with_video(hand, pellet, indices, video_path, save_p
     plt.close()
     cap.release()
 
-def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, frame_number, save_path, export_type='png', gamma=1.0, sharpen=False, sharpen_method="kernel", smooth_trajectory_enabled=True, smooth_window=11, smooth_polyorder=3, override_end_frame=None):
+def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, frame_number, save_path, export_type='png', gamma=1.0, sharpen=False, sharpen_method="kernel", smooth_trajectory_enabled=True, smooth_method='savgol', smooth_window=11, smooth_polyorder=3, smooth_sigma=2.0, smooth_kernel_size=5, smooth_window_size=5, smooth_spline_factor=None, interpolate_outliers=True, outlier_threshold=3.0, interpolation_method='linear', override_end_frame=None):
     """
     Create an overlay figure showing a specific frame with hand trajectory from reach init to that frame,
     plus pellet location overlay. Adapted for createFigs.py data structure.
@@ -689,8 +835,16 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
         sharpen: Whether to apply sharpening filter to improve image clarity (default=False)
         sharpen_method: Sharpening method - "kernel" (convolution) or "gaussian" (unsharp mask)
         smooth_trajectory_enabled: Whether to apply trajectory smoothing (default=True)
+        smooth_method: Smoothing method - 'savgol', 'gaussian', 'median', 'moving_average', 'spline' (default='savgol')
         smooth_window: Window length for Savitzky-Golay smoothing filter (default=11)
-        smooth_polyorder: Polynomial order for smoothing filter (default=3)
+        smooth_polyorder: Polynomial order for Savitzky-Golay filter (default=3)
+        smooth_sigma: Standard deviation for Gaussian smoothing (default=2.0)
+        smooth_kernel_size: Kernel size for median filter (default=5)
+        smooth_window_size: Window size for moving average (default=5)
+        smooth_spline_factor: Smoothing factor for spline (None=auto, 0=interpolating spline)
+        interpolate_outliers: Whether to detect and interpolate outlier points (default=True)
+        outlier_threshold: Threshold for outlier detection in standard deviations (default=3.0)
+        interpolation_method: Method for outlier interpolation - 'linear', 'cubic', 'spline' (default='linear')
         override_end_frame: Optional frame number to use as end frame instead of finding from curated data (default=None)
     
     Returns:
@@ -829,14 +983,44 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
         traj_y_clean = traj_y[valid_mask]
         
         if len(traj_x_clean) > 3:
+            # Apply outlier interpolation if requested
+            if interpolate_outliers:
+                try:
+                    traj_x_clean = detect_outliers_and_interpolate(traj_x_clean, 
+                                                                  outlier_threshold=outlier_threshold, 
+                                                                  method=interpolation_method)
+                    traj_y_clean = detect_outliers_and_interpolate(traj_y_clean, 
+                                                                  outlier_threshold=outlier_threshold, 
+                                                                  method=interpolation_method)
+                except Exception as e:
+                    print(f"Warning: Outlier interpolation failed ({e}), using original coordinates")
+            
             # Apply smoothing based on user parameters
             if smooth_trajectory_enabled:
                 try:
-                    traj_x_smooth = smooth_trajectory(traj_x_clean, window_length=smooth_window, polyorder=smooth_polyorder)
-                    traj_y_smooth = smooth_trajectory(traj_y_clean, window_length=smooth_window, polyorder=smooth_polyorder)
-                except:
+                    # Prepare method-specific parameters
+                    if smooth_method == 'savgol':
+                        smooth_params = {'window_length': smooth_window, 'polyorder': smooth_polyorder}
+                    elif smooth_method == 'gaussian':
+                        smooth_params = {'sigma': smooth_sigma}
+                    elif smooth_method == 'median':
+                        smooth_params = {'kernel_size': smooth_kernel_size}
+                    elif smooth_method == 'moving_average':
+                        smooth_params = {'window_size': smooth_window_size}
+                    elif smooth_method == 'spline':
+                        smooth_params = {'smoothing_factor': smooth_spline_factor}
+                    else:
+                        smooth_params = {}
+                    
+                    # Apply advanced smoothing
+                    traj_x_smooth = smooth_trajectory_advanced(traj_x_clean, method=smooth_method, **smooth_params)
+                    traj_y_smooth = smooth_trajectory_advanced(traj_y_clean, method=smooth_method, **smooth_params)
+                    
+                    print(f"Applied {smooth_method} smoothing to trajectory")
+                    
+                except Exception as e:
                     # If smoothing fails, use original coordinates
-                    print("Warning: Smoothing failed, using original coordinates")
+                    print(f"Warning: {smooth_method} smoothing failed ({e}), using original coordinates")
                     traj_x_smooth = traj_x_clean
                     traj_y_smooth = traj_y_clean
             else:
@@ -963,12 +1147,12 @@ def main():
     id = '20251119_christie2P_session002'
     target_frame = 7850  # Frame number to analyze (0-based indexing)
     
-    vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_sideCam-0000.mp4"
-    data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_filt_data.h5"
-    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_sideCam-0000DLC_resnet50_Apr2025Apr25shuffle1_1030000.h5"
-    curated_path = r"C:\Users\reynoben\Documents\Curators\testSole\20251120_christie2P_session004_testSole.xlsx"
-    id = '20251120_christie2P_session004'
-    target_frame = 207418  # Frame number to analyze (0-based indexing)
+    # vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_sideCam-0000.mp4"
+    # data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_filt_data.h5"
+    # data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_sideCam-0000DLC_resnet50_Apr2025Apr25shuffle1_1030000.h5"
+    # curated_path = r"C:\Users\reynoben\Documents\Curators\testSole\20251120_christie2P_session004_testSole.xlsx"
+    # id = '20251120_christie2P_session004'
+    # target_frame = 207418  # Frame number to analyze (0-based indexing)
     
     vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251124\christie2P\session001\20251124_christie2P_session001_sideCam-0000.mp4"
     data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251124\christie2P\session001\20251124_christie2P_session001_filt_data.h5"
@@ -989,6 +1173,9 @@ def main():
         frame_number=target_frame,
         save_path=os.path.join(save_path, f'{id}_reach_end_overlay_frame{target_frame}'),
         export_type='png',  # 'png', 'eps', 'svg', 'pdf', etc.
+        smooth_polyorder=4,
+        smooth_window=15
+        # override_end_frame=207478
     )
 
 if __name__ == "__main__":
