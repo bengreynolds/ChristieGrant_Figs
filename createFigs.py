@@ -1045,12 +1045,6 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
                   color='blue', s=150, edgecolors='black', linewidth=2, 
                   zorder=5, label=f'Target Start Position (Frame {frame_number})')
     
-    # Plot reach init position for reference
-    if reach_init < len(x2keep) and not (np.isnan(x2keep[reach_init]) or np.isnan(y2keep[reach_init])):
-        ax.scatter(x2keep[reach_init], y2keep[reach_init], 
-                  color='green', s=150, edgecolors='black', linewidth=2, 
-                  zorder=5, label=f'Reach Init (Frame {reach_init})')
-    
     # Plot pellet location at reach end frame
     if not (np.isnan(pellet_x_pixel) or np.isnan(pellet_y_pixel)):
         ax.scatter(pellet_x_pixel, pellet_y_pixel, 
@@ -1082,37 +1076,6 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
     print(f"Reach end overlay saved to: {final_save_path}")
 
 def main():
-    # File paths
-    # vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_sideCam-0000_264.mp4"
-    # data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_filt_data.h5"
-    # data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2023\20230913\christie2P\session007\20230913_christie2P_session007_sideCam-0000DLC_resnet50_Reach2PDec5shuffle1_1030000.h5"
-    # curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20230913_christie2P_session007_ChristieGrantFigures.xlsx"
-    # save_path = r"Z:\PHYS\ChristieLab\Data\BR\Lab-Projects\ChristieGrant_Figs"
-    # id = '20230913_christie2P_session007'
-    
-    # vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_sideCam-0000.mp4"
-    # data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_filt_data.h5"
-    # data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241010\christie2P\session001\20241010_christie2P_session001_sideCam-0000DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
-    # curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20241010_christie2P_session001_ChristieGrantFigures.xlsx"
-    # id = '20241010_christie2P_session001'
-    
-    # vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_sideCam-0000.mp4"
-    # data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_filt_data.h5"
-    # data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20241021\christie2P\session003\20241021_christie2P_session003_sideCam-0000DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
-    # curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20241021_christie2P_session003_ChristieGrantFigures.xlsx"
-    # id = '20241021_christie2P_session003'
-    
-    # vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20240808\christie2P\session004\20240808_christie2P_session004_sideCam-0000_264.mp4"
-    # data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20240808\christie2P\session004\20240808_christie2P_session004_filt_data.h5"
-    # data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2024\20240808\christie2P\session004\20240808_christie2P_session004_sideCam-0000_264DLC_resnet50_Sole_Oct2024Oct14shuffle1_1030000.h5"
-    # curated_path = r"C:\Users\reynoben\Documents\Curators\ChristieGrantFigures\20240808_christie2P_session004_ChristieGrantFigures.xlsx"
-    # id = '20240808_christie2P_session004'
-    
-    # vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_left.mp4"
-    # data_path_mm = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_filtered3D.h5"
-    # data_path_pixels = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_filtered3D.h5"
-    # curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251023_christielab09_session002_michelle-fixed-cam.xlsx"
-    # id = '20251023_christielab09_session002'
 
     # # Extract indices from curated data
     # reach_ndx = 2  # Example reach index, can be adjusted
@@ -1140,31 +1103,30 @@ def main():
     # # Create single reach overlay plot
     # plot_single_reach_overlay(vid_path, curated_path, reach_ndx, data_path_pixels,
     #                          os.path.join(save_path, f'{id}_single_reach_overlay_row{reach_ndx}.png'))
-    vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251119\christie2P\session002\20251119_christie2P_session002_sideCam-0000.mp4"
-    data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251119\christie2P\session002\20251119_christie2P_session002_filt_data.h5"
-    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251119\christie2P\session002\20251119_christie2P_session002_sideCam-0000DLC_resnet50_Apr2025Apr25shuffle1_1030000.h5"
-    curated_path = r"C:\Users\reynoben\Documents\Curators\testSole\20251119_christie2P_session002_testSole.xlsx"
-    id = '20251119_christie2P_session002'
-    target_frame = 7850  # Frame number to analyze (0-based indexing)
-    
-    # vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_sideCam-0000.mp4"
-    # data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_filt_data.h5"
-    # data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_sideCam-0000DLC_resnet50_Apr2025Apr25shuffle1_1030000.h5"
-    # curated_path = r"C:\Users\reynoben\Documents\Curators\testSole\20251120_christie2P_session004_testSole.xlsx"
-    # id = '20251120_christie2P_session004'
-    # target_frame = 207418  # Frame number to analyze (0-based indexing)
     
     # Simplified path configuration
     base_data_dir = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training"
     base_curator_dir = r"C:\Users\reynoben\Documents\Curators\testSole"
     
     # Session details
-    date = "20251124"
+    date = "20251118"
     subject = "christie2P"
     session = "session001"
+    target_frame = 137220  # Frame number to analyze (0-based indexing)
+    
+    # date = "20251119"
+    # subject = "christie2P"
+    # session = "session002"
+    # target_frame = 7850  # Frame number to analyze (0-based indexing)
+    
+    # date = "20251124"
+    # subject = "christie2P"
+    # session = "session004"
+    # target_frame = 33630  # Frame number to analyze (0-based indexing)
+    
+    
     dlc_model = "DLC_resnet50_Apr2025Apr25shuffle1_1030000"
     curator_suffix = "testSole"
-    target_frame = 33630  # Frame number to analyze (0-based indexing)
     
     # Auto-generate paths
     year = date[:4]
@@ -1189,8 +1151,8 @@ def main():
         frame_number=target_frame,
         save_path=os.path.join(save_path, f'{id}_reach_end_overlay_frame{target_frame}'),
         export_type='png',  # 'png', 'eps', 'svg', 'pdf', etc.
-        smooth_polyorder=4,
-        smooth_window=15
+        smooth_polyorder=3,
+        smooth_window=7
         # override_end_frame=207478
     )
 
