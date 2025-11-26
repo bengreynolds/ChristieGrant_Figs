@@ -1424,6 +1424,21 @@ def main():
     #     smooth=False  # No smoothing for comparison
     # )
     
+    # Example: Create reach end overlay for specific frame
+    # target_frame = 1500  # Frame number to analyze (0-based indexing)
+    # reach_end_overlay(
+    #     vid_path=vid_path,
+    #     data_path_mm=data_path_mm,
+    #     pixel_data_path=pixel_data_path,
+    #     curated_path=curated_path,
+    #     frame_number=target_frame,
+    #     save_path=os.path.join(save_dir, f'reach_end_overlay_frame{target_frame}'),  # Extension added automatically
+    #     export_type='eps',  # 'png', 'eps', 'svg', 'pdf', etc.
+    #     gamma=1.2,  # Brighten image
+    #     sharpen=True,  # Apply sharpening
+    #     sharpen_method="gaussian"  # Use Gaussian unsharp mask
+    # )
+    
     # data_paths_mm = [
     #     r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session004\20251105_christielab09_session004_filtered3D.h5",
     #     r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251105\christielab09\session005\20251105_christielab09_session005_filtered3D.h5"
@@ -1442,6 +1457,236 @@ def main():
     #     tag='multi_session_comparison'
     # )
     
+
+def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, frame_number, save_path, export_type='png', gamma=1.0, sharpen=False, sharpen_method="kernel"):
+    """
+    Create an overlay figure showing a specific frame with hand trajectory from reach init to that frame,
+    plus pellet location overlay.
+    
+    Args:
+        vid_path: Path to video file
+        data_path_mm: Path to H5 file with 3D mm data (autotrainer format)
+        pixel_data_path: Path to pixel data file (for DLC data with hand categories) - REQUIRED
+        curated_path: Path to curator Excel file
+        frame_number: Specific frame number to display (0-based indexing)
+        save_path: Path to save the output figure
+        export_type: File format for exported figure ('png', 'eps', 'svg', etc.)
+        gamma: Gamma correction factor (default=1.0, >1.0 brightens, <1.0 darkens)
+        sharpen: Whether to apply sharpening filter to improve image clarity (default=False)
+        sharpen_method: Sharpening method - "kernel" (convolution) or "gaussian" (unsharp mask)
+    
+    Returns:
+        None (saves figure to save_path)
+    """
+    # Load curator data
+    curated_data = pd.read_excel(curated_path)
+    
+    # Find the closest reach that contains this frame
+    best_row = None
+    min_distance = float('inf')
+    
+    for idx, row in curated_data.iterrows():
+        reach_init = int(row['reachInit'])
+        reach_end = int(row['reachEnd'])
+        
+        # Check if frame is within this reach
+        if reach_init <= frame_number <= reach_end:
+            # Frame is within reach - this is ideal
+            best_row = row
+            break
+        else:
+            # Calculate distance to this reach
+            distance = min(abs(frame_number - reach_init), abs(frame_number - reach_end))
+            if distance < min_distance:
+                min_distance = distance
+                best_row = row
+    
+    if best_row is None:
+        print(f"Error: No curator data available")
+        return
+    
+    reach_init = int(best_row['reachInit'])
+    reach_end = int(best_row['reachEnd'])
+    
+    print(f"Using reach from frame {reach_init} to {reach_end} for target frame {frame_number}")
+    
+    # Load hand trajectory data
+    print("Loading hand trajectory data...")
+    
+    # Load pixel data (DLC format)
+    pixel_data = pd.read_hdf(pixel_data_path)
+    print(f"Pixel data shape: {pixel_data.shape}")
+    print(f"Pixel data columns: {pixel_data.columns.names}")
+    
+    # Handle DLC MultiIndex structure
+    if isinstance(pixel_data.columns, pd.MultiIndex):
+        if len(pixel_data.columns.names) == 3:  # (scorer, bodypart, coordinate)
+            print("Detected 3-level MultiIndex (scorer, bodypart, coordinate)")
+            scorer = pixel_data.columns.get_level_values(0)[0]
+            
+            # Find right hand categories using likelihood
+            bodyparts = pixel_data.columns.get_level_values(1).unique()
+            right_hand_parts = [bp for bp in bodyparts if 'right' in bp.lower() and 'hand' in bp.lower()]
+            
+            if not right_hand_parts:
+                print("Warning: No right hand bodyparts found, using first available bodypart")
+                right_hand_parts = [bodyparts[0]]
+            
+            print(f"Found right hand bodyparts: {right_hand_parts}")
+            
+            # Get coordinates for each right hand part and select based on likelihood
+            x_coords = []
+            y_coords = []
+            likelihoods = []
+            
+            for part in right_hand_parts:
+                x = pixel_data[(scorer, part, 'x')].values
+                y = pixel_data[(scorer, part, 'y')].values
+                likelihood = pixel_data[(scorer, part, 'likelihood')].values
+                
+                x_coords.append(x)
+                y_coords.append(y)
+                likelihoods.append(likelihood)
+            
+            # Stack arrays for processing
+            x_stack = np.stack(x_coords, axis=1)  # (frames, bodyparts)
+            y_stack = np.stack(y_coords, axis=1)
+            likelihood_stack = np.stack(likelihoods, axis=1)
+            
+            # Select highest likelihood point for each frame
+            best_indices = np.argmax(likelihood_stack, axis=1)
+            x2keep = x_stack[np.arange(len(x_stack)), best_indices]
+            y2keep = y_stack[np.arange(len(y_stack)), best_indices]
+            
+        else:
+            print("Unexpected MultiIndex structure")
+            return
+    else:
+        print("Single-level columns detected")
+        return
+    
+    # Load pellet location data from 3D mm data
+    print("Loading pellet location data...")
+    mm_data = pd.read_hdf(data_path_mm)
+    
+    # Find pellet coordinates at the target frame
+    if frame_number < len(mm_data):
+        # Assuming pellet coordinates are in the mm_data
+        # You may need to adjust these column names based on your data structure
+        if 'pellet_x' in mm_data.columns:
+            pellet_x_mm = mm_data.loc[frame_number, 'pellet_x']
+            pellet_y_mm = mm_data.loc[frame_number, 'pellet_y']
+            pellet_z_mm = mm_data.loc[frame_number, 'pellet_z']
+        else:
+            # Try to find pellet-related columns
+            pellet_cols = [col for col in mm_data.columns if 'pellet' in col.lower()]
+            if pellet_cols:
+                print(f"Available pellet columns: {pellet_cols}")
+                # Use first three pellet columns as x, y, z
+                pellet_x_mm = mm_data.loc[frame_number, pellet_cols[0]]
+                pellet_y_mm = mm_data.loc[frame_number, pellet_cols[1]]
+                pellet_z_mm = mm_data.loc[frame_number, pellet_cols[2]] if len(pellet_cols) > 2 else 0
+            else:
+                print("Warning: No pellet coordinates found in mm data")
+                pellet_x_mm = pellet_y_mm = pellet_z_mm = 0
+    else:
+        print(f"Warning: Frame {frame_number} exceeds data length")
+        pellet_x_mm = pellet_y_mm = pellet_z_mm = 0
+    
+    # TODO: Convert pellet mm coordinates to pixel coordinates
+    # This requires calibration data that maps 3D mm to 2D pixels
+    # For now, we'll use placeholder coordinates
+    pellet_x_pixel = 100  # Placeholder
+    pellet_y_pixel = 100  # Placeholder
+    
+    print(f"Pellet location: ({pellet_x_mm:.2f}, {pellet_y_mm:.2f}, {pellet_z_mm:.2f}) mm -> ({pellet_x_pixel}, {pellet_y_pixel}) pixels")
+    
+    # Create the overlay figure
+    fig, ax = plt.subplots(1, 1, figsize=(12, 8))
+    
+    # Open video and get the target frame
+    cap = cv2.VideoCapture(vid_path)
+    if not cap.isOpened():
+        print(f"Error: Could not open video file {vid_path}")
+        return
+    
+    # Get target frame
+    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_number)
+    ret, frame = cap.read()
+    
+    if not ret:
+        print(f"Error: Could not read frame {frame_number}")
+        cap.release()
+        return
+    
+    # Apply image processing
+    frame = process_frame(frame, gamma=gamma, sharpen=sharpen, sharpen_method=sharpen_method)
+    
+    # Convert frame to RGB and display
+    frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    ax.imshow(frame_rgb)
+    
+    # Plot hand trajectory from reach_init to current frame
+    if frame_number >= reach_init:
+        traj_start = max(reach_init, 0)
+        traj_end = min(frame_number, len(x2keep) - 1)
+        
+        if traj_end > traj_start:
+            traj_x = x2keep[traj_start:traj_end+1]
+            traj_y = y2keep[traj_start:traj_end+1]
+            
+            # Remove NaN values
+            valid_mask = ~(np.isnan(traj_x) | np.isnan(traj_y))
+            traj_x_clean = traj_x[valid_mask]
+            traj_y_clean = traj_y[valid_mask]
+            
+            if len(traj_x_clean) > 3:
+                # Apply smoothing to trajectory
+                traj_x_smooth = smooth_trajectory_savgol(traj_x_clean)
+                traj_y_smooth = smooth_trajectory_savgol(traj_y_clean)
+                
+                # Plot trajectory
+                ax.plot(traj_x_smooth, traj_y_smooth, color='orange', linewidth=3, alpha=0.8, label='Hand Trajectory')
+            else:
+                ax.plot(traj_x_clean, traj_y_clean, color='orange', linewidth=3, alpha=0.8, label='Hand Trajectory')
+    
+    # Plot current hand position
+    if not (np.isnan(x2keep[frame_number]) or np.isnan(y2keep[frame_number])):
+        ax.scatter(x2keep[frame_number], y2keep[frame_number], 
+                  color='red', s=150, edgecolors='black', linewidth=2, 
+                  zorder=5, label='Current Hand Position')
+    
+    # Plot reach init position
+    if not (np.isnan(x2keep[reach_init]) or np.isnan(y2keep[reach_init])):
+        ax.scatter(x2keep[reach_init], y2keep[reach_init], 
+                  color='green', s=150, edgecolors='black', linewidth=2, 
+                  zorder=5, label='Reach Init')
+    
+    # Plot pellet location
+    ax.scatter(pellet_x_pixel, pellet_y_pixel, 
+              color='yellow', s=200, edgecolors='black', linewidth=2,
+              marker='*', zorder=6, label='Pellet')
+    
+    # Add title and labels
+    ax.set_title(f'Reach Trajectory Overlay - Frame {frame_number}\n'
+                f'Trajectory from Frame {reach_init} to {frame_number}', fontsize=14)
+    ax.legend(loc='upper right', fontsize=10)
+    ax.axis('off')
+    
+    # Ensure save path has correct extension for export type
+    base_path, _ = os.path.splitext(save_path)
+    final_save_path = f"{base_path}.{export_type}"
+    
+    # Save figure
+    plt.tight_layout()
+    plt.savefig(final_save_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    
+    # Cleanup
+    cap.release()
+    
+    print(f"Reach end overlay saved to: {final_save_path}")
+
 
 if __name__ == "__main__":
     main()
