@@ -818,7 +818,7 @@ def plot_reach_trajectories_with_video(hand, pellet, indices, video_path, save_p
     plt.close()
     cap.release()
 
-def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, frame_number, save_path, export_type='png', gamma=1.0, sharpen=False, sharpen_method="kernel", smooth_trajectory_enabled=True, smooth_method='savgol', smooth_window=11, smooth_polyorder=3, smooth_sigma=2.0, smooth_kernel_size=5, smooth_window_size=5, smooth_spline_factor=None, interpolate_outliers=True, outlier_threshold=3.0, interpolation_method='linear', override_end_frame=None):
+def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, frame_number, save_path, export_type='png', gamma=1.0, sharpen=False, sharpen_method="kernel", smooth_trajectory_enabled=True, smooth_method='savgol', smooth_window=11, smooth_polyorder=3, smooth_sigma=2.0, smooth_kernel_size=5, smooth_window_size=5, smooth_spline_factor=None, interpolate_outliers=True, outlier_threshold=3.0, interpolation_method='linear', override_end_frame=None, plot_pellet_trajectory=False, pellet_trajectory_color='cyan'):
     """
     Create an overlay figure showing a specific frame with hand trajectory from reach init to that frame,
     plus pellet location overlay. Adapted for createFigs.py data structure.
@@ -846,6 +846,8 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
         outlier_threshold: Threshold for outlier detection in standard deviations (default=3.0)
         interpolation_method: Method for outlier interpolation - 'linear', 'cubic', 'spline' (default='linear')
         override_end_frame: Optional frame number to use as end frame instead of finding from curated data (default=None)
+        plot_pellet_trajectory: Whether to plot pellet trajectory alongside hand trajectory (default=False)
+        pellet_trajectory_color: Color for the pellet trajectory line (default='cyan')
     
     Returns:
         None (saves figure to save_path)
@@ -926,6 +928,15 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
             pellet_x_pixel = pixel_data[scorer]['Pellet']['x'].values[display_frame]
             pellet_y_pixel = pixel_data[scorer]['Pellet']['y'].values[display_frame]
             print(f"Pellet location from pixel data at display frame {display_frame}: ({pellet_x_pixel:.1f}, {pellet_y_pixel:.1f}) pixels")
+            
+            # Extract full pellet trajectory for the same range as hand trajectory (if plotting pellet trajectory)
+            if plot_pellet_trajectory:
+                pellet_x_full = pixel_data[scorer]['Pellet']['x'].values
+                pellet_y_full = pixel_data[scorer]['Pellet']['y'].values
+                print("Extracted pellet trajectory data for plotting")
+            else:
+                pellet_x_full = None
+                pellet_y_full = None
         else:
             # Try to get from 3D data and estimate pixel location
             try:
@@ -933,10 +944,14 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
                 # This is a placeholder - you'd need proper calibration
                 pellet_x_pixel = 200  # Placeholder
                 pellet_y_pixel = 200  # Placeholder
+                pellet_x_full = None  # No trajectory data available
+                pellet_y_full = None
                 print("Warning: Pellet coordinates from 3D data require calibration")
             except:
                 pellet_x_pixel = 100  # Fallback placeholder
                 pellet_y_pixel = 100  # Fallback placeholder
+                pellet_x_full = None  # No trajectory data available
+                pellet_y_full = None
                 print("Warning: Using placeholder pellet coordinates")
     else:
         print("Error: Expected DLC format with MultiIndex columns")
@@ -1033,6 +1048,64 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
         else:
             ax.plot(traj_x_clean, traj_y_clean, color='orange', linewidth=3, alpha=0.8, label=traj_label)
     
+    # Plot pellet trajectory if requested
+    if plot_pellet_trajectory and pellet_x_full is not None and pellet_y_full is not None:
+        # Extract pellet trajectory for same time range as hand trajectory
+        pellet_traj_start = max(frame_number, 0)
+        pellet_traj_end = min(reach_end, len(pellet_x_full) - 1)
+        
+        if pellet_traj_end > pellet_traj_start:
+            pellet_traj_x = pellet_x_full[pellet_traj_start:pellet_traj_end+1]
+            pellet_traj_y = pellet_y_full[pellet_traj_start:pellet_traj_end+1]
+            
+            # Remove NaN values from pellet trajectory
+            pellet_valid_mask = ~(np.isnan(pellet_traj_x) | np.isnan(pellet_traj_y))
+            pellet_traj_x_clean = pellet_traj_x[pellet_valid_mask]
+            pellet_traj_y_clean = pellet_traj_y[pellet_valid_mask]
+            
+            if len(pellet_traj_x_clean) > 3:
+                # Apply same smoothing to pellet trajectory if enabled
+                if smooth_trajectory_enabled:
+                    try:
+                        # Use same smoothing parameters as hand trajectory
+                        if smooth_method == 'savgol':
+                            smooth_params = {'window_length': smooth_window, 'polyorder': smooth_polyorder}
+                        elif smooth_method == 'gaussian':
+                            smooth_params = {'sigma': smooth_sigma}
+                        elif smooth_method == 'median':
+                            smooth_params = {'kernel_size': smooth_kernel_size}
+                        elif smooth_method == 'moving_average':
+                            smooth_params = {'window_size': smooth_window_size}
+                        elif smooth_method == 'spline':
+                            smooth_params = {'smoothing_factor': smooth_spline_factor}
+                        else:
+                            smooth_params = {}
+                        
+                        pellet_traj_x_smooth = smooth_trajectory_advanced(pellet_traj_x_clean, method=smooth_method, **smooth_params)
+                        pellet_traj_y_smooth = smooth_trajectory_advanced(pellet_traj_y_clean, method=smooth_method, **smooth_params)
+                        
+                        print(f"Applied {smooth_method} smoothing to pellet trajectory")
+                        
+                    except Exception as e:
+                        print(f"Warning: Pellet trajectory smoothing failed ({e}), using original coordinates")
+                        pellet_traj_x_smooth = pellet_traj_x_clean
+                        pellet_traj_y_smooth = pellet_traj_y_clean
+                else:
+                    pellet_traj_x_smooth = pellet_traj_x_clean
+                    pellet_traj_y_smooth = pellet_traj_y_clean
+                
+                # Plot pellet trajectory
+                pellet_label = f'Pellet Trajectory (Frame {frame_number} to {reach_end})'
+                ax.plot(pellet_traj_x_smooth, pellet_traj_y_smooth, 
+                       color=pellet_trajectory_color, linewidth=2, alpha=0.7, 
+                       linestyle='--', label=pellet_label)
+            elif len(pellet_traj_x_clean) > 0:
+                # Plot raw trajectory if too few points for smoothing
+                pellet_label = f'Pellet Trajectory (Frame {frame_number} to {reach_end})'
+                ax.plot(pellet_traj_x_clean, pellet_traj_y_clean, 
+                       color=pellet_trajectory_color, linewidth=2, alpha=0.7, 
+                       linestyle='--', label=pellet_label)
+    
     # Plot hand position at reach end frame (where the image is from)
     if reach_end < len(x2keep) and not (np.isnan(x2keep[reach_end]) or np.isnan(y2keep[reach_end])):
         ax.scatter(x2keep[reach_end], y2keep[reach_end], 
@@ -1119,10 +1192,10 @@ def main():
     # session = "session002"
     # target_frame = 7850  # Frame number to analyze (0-based indexing)
     
-    # date = "20251124"
-    # subject = "christie2P"
-    # session = "session004"
-    # target_frame = 33630  # Frame number to analyze (0-based indexing)
+    date = "20251120"
+    subject = "christie2P"
+    session = "session004"
+    target_frame = 207418  # Frame number to analyze (0-based indexing)
     
     
     dlc_model = "DLC_resnet50_Apr2025Apr25shuffle1_1030000"
@@ -1152,8 +1225,9 @@ def main():
         save_path=os.path.join(save_path, f'{id}_reach_end_overlay_frame{target_frame}'),
         export_type='png',  # 'png', 'eps', 'svg', 'pdf', etc.
         smooth_polyorder=3,
-        smooth_window=7
-        # override_end_frame=207478
+        smooth_window=7,
+        override_end_frame=207478,
+        plot_pellet_trajectory=True
     )
 
 if __name__ == "__main__":
