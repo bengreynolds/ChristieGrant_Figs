@@ -722,6 +722,14 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
     reach_init = int(best_row['reachInit'])
     reach_end = int(best_row['reachEnd'])
     
+    # Determine which frame to display as background image
+    if frame_number < reach_end:
+        display_frame = reach_end
+        print(f"Target frame {frame_number} is before end frame {reach_end}, using end frame for display")
+    else:
+        display_frame = frame_number
+        print(f"Using target frame {frame_number} for display")
+    
     print(f"Using reach from frame {reach_init} to {reach_end} for target frame {frame_number}")
     
     # Load pixel data (DLC format)
@@ -757,11 +765,11 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
         x2keep = x_array[row_index, col_index]
         y2keep = y_array[row_index, col_index]
         
-        # Get pellet coordinates if available
+        # Get pellet coordinates if available (use display_frame for position)
         if 'Pellet' in available_bodyparts:
-            pellet_x_pixel = pixel_data[scorer]['Pellet']['x'].values[frame_number]
-            pellet_y_pixel = pixel_data[scorer]['Pellet']['y'].values[frame_number]
-            print(f"Pellet location from pixel data: ({pellet_x_pixel:.1f}, {pellet_y_pixel:.1f}) pixels")
+            pellet_x_pixel = pixel_data[scorer]['Pellet']['x'].values[display_frame]
+            pellet_y_pixel = pixel_data[scorer]['Pellet']['y'].values[display_frame]
+            print(f"Pellet location from pixel data at display frame {display_frame}: ({pellet_x_pixel:.1f}, {pellet_y_pixel:.1f}) pixels")
         else:
             # Try to get from 3D data and estimate pixel location
             try:
@@ -787,12 +795,12 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
         print(f"Error: Could not open video file {vid_path}")
         return
     
-    # Get target frame
-    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_number)
+    # Get target frame (use end frame if target frame is before end frame)
+    cap.set(cv2.CAP_PROP_POS_FRAMES, display_frame)
     ret, frame = cap.read()
     
     if not ret:
-        print(f"Error: Could not read frame {frame_number}")
+        print(f"Error: Could not read frame {display_frame}")
         cap.release()
         return
     
@@ -803,37 +811,54 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
     frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
     ax.imshow(frame_rgb)
     
-    # Plot hand trajectory from reach_init to current frame
-    if frame_number >= reach_init:
+    # Plot hand trajectory based on target vs display frame relationship
+    if display_frame != frame_number:
+        # Case: target frame < end frame, showing end frame image
+        # Draw trajectory from target frame to end frame (display frame)
+        traj_start = max(frame_number, 0)
+        traj_end = min(display_frame, len(x2keep) - 1)
+        traj_label = f'Hand Trajectory (Frame {frame_number} to {display_frame})'
+        print(f"Drawing trajectory from target frame {frame_number} to end frame {display_frame}")
+    else:
+        # Case: target frame >= end frame, showing target frame image
+        # Draw trajectory from init to target frame
         traj_start = max(reach_init, 0)
         traj_end = min(frame_number, len(x2keep) - 1)
-        
-        if traj_end > traj_start:
-            traj_x = x2keep[traj_start:traj_end+1]
-            traj_y = y2keep[traj_start:traj_end+1]
-            
-            # Remove NaN values
-            valid_mask = ~(np.isnan(traj_x) | np.isnan(traj_y))
-            traj_x_clean = traj_x[valid_mask]
-            traj_y_clean = traj_y[valid_mask]
-            
-            if len(traj_x_clean) > 3:
-                # Apply smoothing to trajectory using existing smooth_trajectory function
-                traj_combined = np.column_stack([traj_x_clean, traj_y_clean, np.zeros(len(traj_x_clean))])
-                traj_smooth = smooth_trajectory(traj_combined)
-                traj_x_smooth = traj_smooth[:, 0]
-                traj_y_smooth = traj_smooth[:, 1]
-                
-                # Plot trajectory
-                ax.plot(traj_x_smooth, traj_y_smooth, color='orange', linewidth=3, alpha=0.8, label='Hand Trajectory')
-            else:
-                ax.plot(traj_x_clean, traj_y_clean, color='orange', linewidth=3, alpha=0.8, label='Hand Trajectory')
+        traj_label = f'Hand Trajectory (Frame {reach_init} to {frame_number})'
+        print(f"Drawing trajectory from init frame {reach_init} to target frame {frame_number}")
     
-    # Plot current hand position
-    if frame_number < len(x2keep) and not (np.isnan(x2keep[frame_number]) or np.isnan(y2keep[frame_number])):
-        ax.scatter(x2keep[frame_number], y2keep[frame_number], 
+    if traj_end > traj_start:
+        traj_x = x2keep[traj_start:traj_end+1]
+        traj_y = y2keep[traj_start:traj_end+1]
+        
+        # Remove NaN values
+        valid_mask = ~(np.isnan(traj_x) | np.isnan(traj_y))
+        traj_x_clean = traj_x[valid_mask]
+        traj_y_clean = traj_y[valid_mask]
+        
+        if len(traj_x_clean) > 3:
+            # Apply smoothing to trajectory using existing smooth_trajectory function
+            traj_combined = np.column_stack([traj_x_clean, traj_y_clean, np.zeros(len(traj_x_clean))])
+            traj_smooth = smooth_trajectory(traj_combined)
+            traj_x_smooth = traj_smooth[:, 0]
+            traj_y_smooth = traj_smooth[:, 1]
+            
+            # Plot trajectory
+            ax.plot(traj_x_smooth, traj_y_smooth, color='orange', linewidth=3, alpha=0.8, label=traj_label)
+        else:
+            ax.plot(traj_x_clean, traj_y_clean, color='orange', linewidth=3, alpha=0.8, label=traj_label)
+    
+    # Plot hand position at display frame (where the image is from)
+    if display_frame < len(x2keep) and not (np.isnan(x2keep[display_frame]) or np.isnan(y2keep[display_frame])):
+        ax.scatter(x2keep[display_frame], y2keep[display_frame], 
                   color='red', s=150, edgecolors='black', linewidth=2, 
-                  zorder=5, label='Current Hand Position')
+                  zorder=5, label=f'Hand Position (Frame {display_frame})')
+    
+    # Plot target frame position if different from display frame
+    if display_frame != frame_number and frame_number < len(x2keep) and not (np.isnan(x2keep[frame_number]) or np.isnan(y2keep[frame_number])):
+        ax.scatter(x2keep[frame_number], y2keep[frame_number], 
+                  color='blue', s=150, edgecolors='black', linewidth=2, 
+                  zorder=5, label=f'Target Position (Frame {frame_number})')
     
     # Plot reach init position
     if reach_init < len(x2keep) and not (np.isnan(x2keep[reach_init]) or np.isnan(y2keep[reach_init])):
@@ -848,8 +873,12 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
                   marker='*', zorder=6, label='Pellet')
     
     # Add title and labels
-    ax.set_title(f'Reach Trajectory Overlay - Frame {frame_number}\n'
-                f'Trajectory from Frame {reach_init} to {frame_number}', fontsize=14)
+    if display_frame != frame_number:
+        ax.set_title(f'Reach Trajectory Overlay - Target Frame {frame_number} (Displayed on End Frame {display_frame})\n'
+                    f'Trajectory from Frame {reach_init} to {frame_number}', fontsize=14)
+    else:
+        ax.set_title(f'Reach Trajectory Overlay - Frame {frame_number}\n'
+                    f'Trajectory from Frame {reach_init} to {frame_number}', fontsize=14)
     ax.legend(loc='upper right', fontsize=10)
     ax.axis('off')
     
@@ -928,21 +957,21 @@ def main():
     #                          os.path.join(save_path, f'{id}_single_reach_overlay_row{reach_ndx}.png'))
     vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251119\christie2P\session002\20251119_christie2P_session002_sideCam-0000.mp4"
     data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251119\christie2P\session002\20251119_christie2P_session002_filt_data.h5"
-    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251119\christie2P\session002\20251119_christie2P_session002_sideCam-0000DLC_resnet50_Sole_Apr2025Apr25shuffle1_1030000.h5"
+    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251119\christie2P\session002\20251119_christie2P_session002_sideCam-0000DLC_resnet50_Apr2025Apr25shuffle1_1030000.h5"
     curated_path = r"C:\Users\reynoben\Documents\Curators\testSole\20251119_christie2P_session002_testSole.xlsx"
     id = '20251119_christie2P_session002'
     target_frame = 7850  # Frame number to analyze (0-based indexing)
     
     vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_sideCam-0000.mp4"
     data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_filt_data.h5"
-    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_sideCam-0000DLC_resnet50_Sole_Apr2025Apr25shuffle1_1030000.h5"
+    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251120\christie2P\session004\20251120_christie2P_session004_sideCam-0000DLC_resnet50_Apr2025Apr25shuffle1_1030000.h5"
     curated_path = r"C:\Users\reynoben\Documents\Curators\testSole\20251120_christie2P_session004_testSole.xlsx"
     id = '20251120_christie2P_session004'
     target_frame = 207418  # Frame number to analyze (0-based indexing)
     
     vid_path = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251124\christie2P\session001\20251124_christie2P_session001_sideCam-0000.mp4"
     data_path_mm = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251124\christie2P\session001\20251124_christie2P_session001_filt_data.h5"
-    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251124\christie2P\session001\20251124_christie2P_session001_sideCam-0000DLC_resnet50_Sole_Apr2025Apr25shuffle1_1030000.h5"
+    data_path_pixels = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025\20251124\christie2P\session001\20251124_christie2P_session001_sideCam-0000DLC_resnet50_Apr2025Apr25shuffle1_1030000.h5"
     curated_path = r"C:\Users\reynoben\Documents\Curators\testSole\20251124_christie2P_session001_testSole.xlsx"
     id = '20251124_christie2P_session001'
     target_frame = 33630 # Frame number to analyze (0-based indexing)
