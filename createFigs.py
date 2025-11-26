@@ -672,7 +672,7 @@ def plot_reach_trajectories_with_video(hand, pellet, indices, video_path, save_p
     plt.close()
     cap.release()
 
-def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, frame_number, save_path, export_type='png', gamma=1.0, sharpen=False, sharpen_method="kernel"):
+def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, frame_number, save_path, export_type='png', gamma=1.0, sharpen=False, sharpen_method="kernel", smooth_trajectory_enabled=True, smooth_window=11, smooth_polyorder=3, override_end_frame=None):
     """
     Create an overlay figure showing a specific frame with hand trajectory from reach init to that frame,
     plus pellet location overlay. Adapted for createFigs.py data structure.
@@ -688,6 +688,10 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
         gamma: Gamma correction factor (default=1.0, >1.0 brightens, <1.0 darkens)
         sharpen: Whether to apply sharpening filter to improve image clarity (default=False)
         sharpen_method: Sharpening method - "kernel" (convolution) or "gaussian" (unsharp mask)
+        smooth_trajectory_enabled: Whether to apply trajectory smoothing (default=True)
+        smooth_window: Window length for Savitzky-Golay smoothing filter (default=11)
+        smooth_polyorder: Polynomial order for smoothing filter (default=3)
+        override_end_frame: Optional frame number to use as end frame instead of finding from curated data (default=None)
     
     Returns:
         None (saves figure to save_path)
@@ -695,28 +699,34 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
     # Load curator data
     curated_data = pd.read_excel(curated_path)
     
-    # Find the closest reach with reachEnd > frame_number (target start)
-    best_row = None
-    min_distance = float('inf')
-    
-    for idx, row in curated_data.iterrows():
-        reach_init = int(row['reachInit'])
-        reach_end = int(row['reachEnd'])
+    # Handle override_end_frame if provided
+    if override_end_frame is not None:
+        reach_end = int(override_end_frame)
+        reach_init = frame_number  # Use target frame as init when overriding
+        print(f"Using override end frame: {reach_end}")
+    else:
+        # Find the closest reach with reachEnd > frame_number (target start)
+        best_row = None
+        min_distance = float('inf')
         
-        # Only consider reaches where reachEnd is larger than target frame
-        if reach_end > frame_number:
-            # Calculate distance from target frame to this reach end
-            distance = reach_end - frame_number
-            if distance < min_distance:
-                min_distance = distance
-                best_row = row
-    
-    if best_row is None:
-        print(f"Error: No reach found with reachEnd > {frame_number}")
-        return
-    
-    reach_init = int(best_row['reachInit'])
-    reach_end = int(best_row['reachEnd'])
+        for idx, row in curated_data.iterrows():
+            reach_init = int(row['reachInit'])
+            reach_end = int(row['reachEnd'])
+            
+            # Only consider reaches where reachEnd is larger than target frame
+            if reach_end > frame_number:
+                # Calculate distance from target frame to this reach end
+                distance = reach_end - frame_number
+                if distance < min_distance:
+                    min_distance = distance
+                    best_row = row
+        
+        if best_row is None:
+            print(f"Error: No reach found with reachEnd > {frame_number}")
+            return
+        
+        reach_init = int(best_row['reachInit'])
+        reach_end = int(best_row['reachEnd'])
     
     # Always use the reachEnd frame as the display frame
     display_frame = reach_end
@@ -819,12 +829,18 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
         traj_y_clean = traj_y[valid_mask]
         
         if len(traj_x_clean) > 3:
-            # Apply smoothing to trajectory separately for x and y coordinates
-            try:
-                traj_x_smooth = smooth_trajectory(traj_x_clean)
-                traj_y_smooth = smooth_trajectory(traj_y_clean)
-            except:
-                # If smoothing fails, use original coordinates
+            # Apply smoothing based on user parameters
+            if smooth_trajectory_enabled:
+                try:
+                    traj_x_smooth = smooth_trajectory(traj_x_clean, window_length=smooth_window, polyorder=smooth_polyorder)
+                    traj_y_smooth = smooth_trajectory(traj_y_clean, window_length=smooth_window, polyorder=smooth_polyorder)
+                except:
+                    # If smoothing fails, use original coordinates
+                    print("Warning: Smoothing failed, using original coordinates")
+                    traj_x_smooth = traj_x_clean
+                    traj_y_smooth = traj_y_clean
+            else:
+                # No smoothing requested
                 traj_x_smooth = traj_x_clean
                 traj_y_smooth = traj_y_clean
             
