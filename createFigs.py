@@ -695,7 +695,7 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
     # Load curator data
     curated_data = pd.read_excel(curated_path)
     
-    # Find the closest reach that contains this frame
+    # Find the closest reach with reachEnd > frame_number (target start)
     best_row = None
     min_distance = float('inf')
     
@@ -703,34 +703,26 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
         reach_init = int(row['reachInit'])
         reach_end = int(row['reachEnd'])
         
-        # Check if frame is within this reach
-        if reach_init <= frame_number <= reach_end:
-            # Frame is within reach - this is ideal
-            best_row = row
-            break
-        else:
-            # Calculate distance to this reach
-            distance = min(abs(frame_number - reach_init), abs(frame_number - reach_end))
+        # Only consider reaches where reachEnd is larger than target frame
+        if reach_end > frame_number:
+            # Calculate distance from target frame to this reach end
+            distance = reach_end - frame_number
             if distance < min_distance:
                 min_distance = distance
                 best_row = row
     
     if best_row is None:
-        print(f"Error: No curator data available")
+        print(f"Error: No reach found with reachEnd > {frame_number}")
         return
     
     reach_init = int(best_row['reachInit'])
     reach_end = int(best_row['reachEnd'])
     
-    # Determine which frame to display as background image
-    if frame_number < reach_end:
-        display_frame = reach_end
-        print(f"Target frame {frame_number} is before end frame {reach_end}, using end frame for display")
-    else:
-        display_frame = frame_number
-        print(f"Using target frame {frame_number} for display")
-    
-    print(f"Using reach from frame {reach_init} to {reach_end} for target frame {frame_number}")
+    # Always use the reachEnd frame as the display frame
+    display_frame = reach_end
+    print(f"Target start frame: {frame_number}")
+    print(f"Using reach end frame {reach_end} for display")
+    print(f"Will show trajectory from target start {frame_number} to reach end {reach_end}")
     
     # Load pixel data (DLC format)
     print("Loading hand trajectory data...")
@@ -811,21 +803,11 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
     frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
     ax.imshow(frame_rgb)
     
-    # Plot hand trajectory based on target vs display frame relationship
-    if display_frame != frame_number:
-        # Case: target frame < end frame, showing end frame image
-        # Draw trajectory from target frame to end frame (display frame)
-        traj_start = max(frame_number, 0)
-        traj_end = min(display_frame, len(x2keep) - 1)
-        traj_label = f'Hand Trajectory (Frame {frame_number} to {display_frame})'
-        print(f"Drawing trajectory from target frame {frame_number} to end frame {display_frame}")
-    else:
-        # Case: target frame >= end frame, showing target frame image
-        # Draw trajectory from init to target frame
-        traj_start = max(reach_init, 0)
-        traj_end = min(frame_number, len(x2keep) - 1)
-        traj_label = f'Hand Trajectory (Frame {reach_init} to {frame_number})'
-        print(f"Drawing trajectory from init frame {reach_init} to target frame {frame_number}")
+    # Always draw trajectory from target start to reach end
+    traj_start = max(frame_number, 0)  # target start frame
+    traj_end = min(reach_end, len(x2keep) - 1)  # reach end frame
+    traj_label = f'Hand Trajectory (Target Start {frame_number} to Reach End {reach_end})'
+    print(f"Drawing trajectory from target start frame {frame_number} to reach end frame {reach_end}")
     
     if traj_end > traj_start:
         traj_x = x2keep[traj_start:traj_end+1]
@@ -851,37 +833,37 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
         else:
             ax.plot(traj_x_clean, traj_y_clean, color='orange', linewidth=3, alpha=0.8, label=traj_label)
     
-    # Plot hand position at display frame (where the image is from)
-    if display_frame < len(x2keep) and not (np.isnan(x2keep[display_frame]) or np.isnan(y2keep[display_frame])):
-        ax.scatter(x2keep[display_frame], y2keep[display_frame], 
+    # Plot hand position at reach end frame (where the image is from)
+    if reach_end < len(x2keep) and not (np.isnan(x2keep[reach_end]) or np.isnan(y2keep[reach_end])):
+        ax.scatter(x2keep[reach_end], y2keep[reach_end], 
                   color='red', s=150, edgecolors='black', linewidth=2, 
-                  zorder=5, label=f'Hand Position (Frame {display_frame})')
+                  zorder=5, label=f'Hand End Position (Frame {reach_end})')
     
-    # Plot target frame position if different from display frame
-    if display_frame != frame_number and frame_number < len(x2keep) and not (np.isnan(x2keep[frame_number]) or np.isnan(y2keep[frame_number])):
+    # Plot target start frame position 
+    if frame_number < len(x2keep) and not (np.isnan(x2keep[frame_number]) or np.isnan(y2keep[frame_number])):
         ax.scatter(x2keep[frame_number], y2keep[frame_number], 
                   color='blue', s=150, edgecolors='black', linewidth=2, 
-                  zorder=5, label=f'Target Position (Frame {frame_number})')
+                  zorder=5, label=f'Target Start Position (Frame {frame_number})')
     
-    # Plot reach init position
+    # Plot reach init position for reference
     if reach_init < len(x2keep) and not (np.isnan(x2keep[reach_init]) or np.isnan(y2keep[reach_init])):
         ax.scatter(x2keep[reach_init], y2keep[reach_init], 
                   color='green', s=150, edgecolors='black', linewidth=2, 
-                  zorder=5, label='Reach Init')
+                  zorder=5, label=f'Reach Init (Frame {reach_init})')
     
-    # Plot pellet location
+    # Plot pellet location at reach end frame
     if not (np.isnan(pellet_x_pixel) or np.isnan(pellet_y_pixel)):
         ax.scatter(pellet_x_pixel, pellet_y_pixel, 
                   color='yellow', s=200, edgecolors='black', linewidth=2,
-                  marker='*', zorder=6, label='Pellet')
+                  marker='*', zorder=6, label=f'Pellet at End (Frame {reach_end})')
     
     # Add title and labels
     if display_frame != frame_number:
         ax.set_title(f'Reach Trajectory Overlay - Target Frame {frame_number} (Displayed on End Frame {display_frame})\n'
-                    f'Trajectory from Frame {reach_init} to {frame_number}', fontsize=14)
+                    f'Trajectory from Frame {frame_number} to {reach_end}', fontsize=14)
     else:
         ax.set_title(f'Reach Trajectory Overlay - Frame {frame_number}\n'
-                    f'Trajectory from Frame {reach_init} to {frame_number}', fontsize=14)
+                    f'Trajectory from Frame {frame_number} to {reach_end}', fontsize=14)
     ax.legend(loc='upper right', fontsize=10)
     ax.axis('off')
     
