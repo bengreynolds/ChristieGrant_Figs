@@ -1865,53 +1865,17 @@ def main():
         allow_negative=True  # Allow negative velocities for directional information
     )
     
-    # Heatmap coloring (velocity magnitude)
-    plot_reach_velocity(
-        data_path_mm=data_path_mm,
-        curated_path=curated_path,
-        save_path=os.path.join(save_dir, f'{session_id}_reach_velocity_heatmap.png'),
-        frame_rate=150.0,
-        smooth_velocity=True,
-        smooth_window=10,
-        color_scheme='heatmap',
-        colormap='viridis',
-        mark_reach_max=True,
-        max_marker='*',
-        max_marker_size=80,
-        max_marker_color='white',
-        show_averages=False,
-        allow_negative=True
-    )
-    
-    # Single color (for simple visualization)
-    plot_reach_velocity(
-        data_path_mm=data_path_mm,
-        curated_path=curated_path,
-        save_path=os.path.join(save_dir, f'{session_id}_reach_velocity_single.png'),
-        frame_rate=150.0,
-        smooth_velocity=True,
-        smooth_window=5,
-        color_scheme='single',
-        single_color='blue',
-        mark_reach_max=True,
-        max_marker='o',
-        max_marker_size=60,
-        max_marker_color='red',
-        show_averages=True,  # Show averages for comparison
-        allow_negative=False  # Traditional absolute velocities
-    )
-    
     # Create plots for single session (3D trajectories)
-    print("\nCreating 3D trajectory plots...")
-    plot_rhand_trajectory_3d(
-        data_paths_mm=data_path_mm,
-        curated_paths=curated_path,
-        end_var='max',
-        save_dir=save_dir,
-        bare=False,
-        interactive=True,  # Enable interactive mode
-        smooth=True  # Enable smoothing
-    )
+    # print("\nCreating 3D trajectory plots...")
+    # plot_rhand_trajectory_3d(
+    #     data_paths_mm=data_path_mm,
+    #     curated_paths=curated_path,
+    #     end_var='max',
+    #     save_dir=save_dir,
+    #     bare=False,
+    #     interactive=True,  # Enable interactive mode
+    #     smooth=True  # Enable smoothing
+    # )
     
     # Uncomment below for additional functionality:
     
@@ -1959,39 +1923,7 @@ def main():
     #     sharpen_method="gaussian"
     # )
     
-    print(f"\nPlots saved to: {save_dir}")
-    print("Analysis complete!")
-
-
-if __name__ == "__main__":
-    main()
-    #     data_paths_mm=data_path_mm,
-    #     curated_paths=curated_path,
-    #     end_var='end',
-    #     save_dir=save_dir,
-    #     bare=False,  # Regular mode
-    #     interactive=True,  # Enable interactive mode
-    #     smooth=False  # No smoothing for comparison
-    # )
-    
-    # plot_rhand_trajectory_2d_zx(
-    #     data_paths_mm=data_path_mm,
-    #     curated_paths=curated_path,
-    #     end_var='max',
-    #     save_dir=save_dir,
-    #     bare=True,
-    #     interactive=True,  # Enable interactive mode
-    #     smooth=True  # Enable smoothing
-    # )
-
-    # Example: Multiple row processing (1-based indexing)
-
-    vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_left.mp4"  # Add actual video path when available
-    pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251023\christielab09\session002\20251023_christielab09_session002_leftDLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
-    curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251023_christielab09_session002_michelle-fixed-cam.xlsx"
-    # vid_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000.mp4"  # Add actual video path when available
-    # pixel_data_path = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData\20251106\christielab09\session001\20251106_christielab09_session001_sideCam-0000DLC_resnet50_JetNet1Nov18shuffle1_1030000.h5"  # Set to pixel data path if using DLC data with hand categories
-    # curated_path = r"C:\Users\reynoben\Documents\Curators\michelle-fixed-cam\20251106_christielab09_session001_michelle-fixed-cam.xlsx"
+    # Example: Create single reach overlay plot for autotrainer data (1-based indexing)
     # row_indices = [8]  # Process rows 10 (10th row in Excel)
     # plot_single_reach_overlay_autotrainer(
     #     vid_path=vid_path,
@@ -2062,6 +1994,13 @@ if __name__ == "__main__":
     #     save_dir=save_dir,
     #     tag='multi_session_comparison'
     # )
+    
+    print(f"\nPlots saved to: {save_dir}")
+    print("Analysis complete!")
+
+
+if __name__ == "__main__":
+    main()
     
 
 def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, frame_number, save_path, export_type='png', gamma=1.0, sharpen=False, sharpen_method="kernel"):
