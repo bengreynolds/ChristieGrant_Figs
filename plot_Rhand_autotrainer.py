@@ -1434,25 +1434,21 @@ def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0,
     # Autotrainer data structure - check for different possible column structures
     try:
         if isinstance(mm_data.columns, pd.MultiIndex):
-            # Multi-level columns (DLC style)
-            scorer = mm_data.columns.levels[0][0]
-            print(f"DLC-style data detected, using scorer: {scorer}")
-            # Try different hand column names
-            if 'Hand' in mm_data[scorer].columns.levels[0]:
-                hand_x = mm_data[scorer]['Hand']['x'].values
-                hand_y = mm_data[scorer]['Hand']['y'].values
-                hand_z = mm_data[scorer]['Hand']['z'].values
-            elif 'RightHand' in mm_data[scorer].columns.levels[0]:
-                hand_x = mm_data[scorer]['RightHand']['x'].values
-                hand_y = mm_data[scorer]['RightHand']['y'].values
-                hand_z = mm_data[scorer]['RightHand']['z'].values
-            else:
-                # Use the first available bodypart
-                bodypart = mm_data[scorer].columns.levels[0][0]
-                hand_x = mm_data[scorer][bodypart]['x'].values
-                hand_y = mm_data[scorer][bodypart]['y'].values
-                hand_z = mm_data[scorer][bodypart]['z'].values
-                print(f"Using bodypart: {bodypart}")
+            # Check if it's 2-level or 3-level MultiIndex
+            if len(mm_data.columns.names) == 2:
+                # 2-level MultiIndex: (bodypart, coordinate)
+                print("2-level MultiIndex detected: (bodypart, coordinate)")
+                
+                # Try different hand column names
+                if 'R_Hand' in mm_data.columns.get_level_values(0):
+                    hand_x = mm_data[('R_Hand', 'x')].values
+                    hand_y = mm_data[('R_Hand', 'y')].values  
+                    hand_z = mm_data[('R_Hand', 'z')].values
+                    print("Using R_Hand coordinates")
+
+                else:
+                    raise ValueError("No hand bodypart found with x, y, z coordinates")
+ 
         else:
             # Simple column structure
             print("Simple column structure detected")
@@ -1462,6 +1458,7 @@ def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0,
     except Exception as e:
         print(f"Error accessing hand coordinates: {e}")
         print("Available columns:", mm_data.columns.tolist())
+        print("Column names:", mm_data.columns.names if hasattr(mm_data.columns, 'names') else "No names")
         return
     
     # Calculate 3D distance from origin for each frame
