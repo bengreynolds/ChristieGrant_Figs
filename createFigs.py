@@ -1151,7 +1151,7 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
 
 def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0, smooth_velocity=True, smooth_window=5, 
                         color_scheme='heatmap', colormap='viridis', single_color='blue', init_max_color='blue', max_end_color='yellow',
-                        show_averages=False):
+                        show_averages=False, mark_reach_max=True, max_marker='*', max_marker_size=50, max_marker_color='black'):
     """
     Plot velocity profiles for reach trajectories using 3D distance data.
     
@@ -1171,6 +1171,10 @@ def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0,
         init_max_color: Color for init-to-max phase in events scheme (default='blue')
         max_end_color: Color for max-to-end phase in events scheme (default='yellow')
         show_averages: Whether to show average success/fail lines (default=False)
+        mark_reach_max: Whether to mark reach max point on trajectories (default=True)
+        max_marker: Marker style for reach max points (default='*' for star)
+        max_marker_size: Size of reach max markers (default=50)
+        max_marker_color: Color of reach max markers (default='black')
     """
     # Load 3D mm data
     print("Loading 3D trajectory data...")
@@ -1216,81 +1220,87 @@ def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0,
         print(f"Reach {idx} ({behavior}): Total={total_length} frames, Init-to-Max={init_to_max_length} frames, Max-to-End={max_to_end_length} frames")
         
         if color_scheme == 'events':
-            # For events coloring, process init-to-max and max-to-end separately
-            init_to_max_path_length = 0.0  # Initialize
-            max_to_end_path_length = 0.0   # Initialize
+            # For events coloring, process full trajectory but mark transition point
+            # Include 10 frames before reach_init
+            pre_reach_frames = 10
+            start_frame = max(0, reach_init - pre_reach_frames)
+            traj_dist = hand_distance[start_frame:reach_end+1]  # Extended trajectory
             
-            # Process init-to-max segment
-            traj_dist_init_max = hand_distance[reach_init:reach_max+1]
+            valid_mask = ~np.isnan(traj_dist)
+            if np.sum(valid_mask) < 3:
+                continue  # Skip if too few valid points
+                
+            traj_dist_clean = traj_dist[valid_mask]
             
-            valid_mask_init_max = ~np.isnan(traj_dist_init_max)
-            if np.sum(valid_mask_init_max) >= 3:
-                traj_dist_clean = traj_dist_init_max[valid_mask_init_max]
-                
-                distances = np.abs(np.diff(traj_dist_clean))  # Use absolute distance differences
-                init_to_max_path_length = np.sum(distances)  # Total path length in mm
-                velocities = distances / (1.0 / frame_rate)
-                
-                if smooth_velocity and len(velocities) > smooth_window:
-                    try:
-                        velocities_smooth = smooth_trajectory_advanced(velocities, method='savgol', 
-                                                                     window_length=smooth_window, polyorder=2)
-                    except:
-                        velocities_smooth = velocities
-                else:
+            # Calculate distance differences using pre-computed distance
+            distances = np.diff(traj_dist_clean)  # Use signed distance differences for velocity
+            full_path_length = np.sum(np.abs(distances))  # Total path length in mm (use absolute for path length)
+            
+            # Convert to velocity (mm/s)
+            velocities = distances / dt
+            
+            # Smooth velocities if requested - use moving average for significant smoothing
+            if smooth_velocity and len(velocities) > smooth_window:
+                try:
+                    velocities_smooth = smooth_trajectory_advanced(velocities, method='moving_average', 
+                                                                 window_size=smooth_window)
+                except:
                     velocities_smooth = velocities
+            else:
+                velocities_smooth = velocities
                 
-                time_points = np.arange(len(velocities_smooth)) * (1.0 / frame_rate)
-                
-                reach_data.append({
-                    'time': time_points,
-                    'velocity': velocities_smooth,
-                    'behavior': behavior,
-                    'reach_idx': idx,
-                    'phase': 'init_to_max'
-                })
-                all_velocities.extend(velocities_smooth)
+            # Create time axis starting from negative time (10 frames before reach_init = time 0)
+            frames_before_init = reach_init - start_frame
+            start_time = -frames_before_init * dt  # Negative time for pre-reach period
+            time_points = start_time + np.arange(len(velocities_smooth)) * dt
             
-            # Process max-to-end segment  
-            traj_dist_max_end = hand_distance[reach_max:reach_end+1]
+            # Calculate transition point (reach max) in the trajectory
+            max_frame_in_traj = reach_max - start_frame  # Frame index relative to extended trajectory start
             
-            valid_mask_max_end = ~np.isnan(traj_dist_max_end)
-            if np.sum(valid_mask_max_end) >= 3:
-                traj_dist_clean = traj_dist_max_end[valid_mask_max_end]
-                
-                distances = np.abs(np.diff(traj_dist_clean))  # Use absolute distance differences
-                max_to_end_path_length = np.sum(distances)  # Total path length in mm
-                velocities = distances / (1.0 / frame_rate)
-                
-                if smooth_velocity and len(velocities) > smooth_window:
-                    try:
-                        velocities_smooth = smooth_trajectory_advanced(velocities, method='savgol', 
-                                                                     window_length=smooth_window, polyorder=2)
-                    except:
-                        velocities_smooth = velocities
+            # Find the closest point in the cleaned/valid trajectory to the max frame
+            valid_indices = np.where(valid_mask)[0]
+            if max_frame_in_traj < len(valid_indices):
+                # Find the index in the cleaned trajectory that corresponds to reach_max
+                max_index_in_clean = np.where(valid_indices <= max_frame_in_traj)[0]
+                if len(max_index_in_clean) > 0:
+                    transition_index = max_index_in_clean[-1]  # Last valid index before or at max
                 else:
-                    velocities_smooth = velocities
+                    transition_index = 0
+            else:
+                transition_index = len(velocities_smooth) - 1
                 
-                # Time offset for max-to-end phase
-                max_duration = len(reach_data[-1]['time']) * (1.0 / frame_rate) if reach_data else 0
-                time_points = max_duration + np.arange(len(velocities_smooth)) * (1.0 / frame_rate)
-                
-                reach_data.append({
-                    'time': time_points,
-                    'velocity': velocities_smooth,
-                    'behavior': behavior,
-                    'reach_idx': idx,
-                    'phase': 'max_to_end'
-                })
-                all_velocities.extend(velocities_smooth)
+            # Store full trajectory data with transition information
+            reach_data.append({
+                'time': time_points,
+                'velocity': velocities_smooth,
+                'behavior': behavior,
+                'reach_idx': idx,
+                'phase': 'events_full',
+                'transition_index': min(transition_index, len(velocities_smooth) - 1),
+                'max_time': time_points[min(transition_index, len(time_points) - 1)] if len(time_points) > 0 else 0,
+                'max_velocity': velocities_smooth[min(transition_index, len(velocities_smooth) - 1)] if len(velocities_smooth) > 0 else 0
+            })
+            
+            # Collect all velocities for color normalization
+            all_velocities.extend(velocities_smooth)
+            
+            # Calculate path lengths for each segment
+            if transition_index < len(distances):
+                init_to_max_path_length = np.sum(distances[:transition_index+1])
+                max_to_end_path_length = np.sum(distances[transition_index+1:]) if transition_index+1 < len(distances) else 0
+            else:
+                init_to_max_path_length = full_path_length
+                max_to_end_path_length = 0
             
             # Print path length summary for events mode
             total_path_length = init_to_max_path_length + max_to_end_path_length
             print(f"  Path lengths: Init-to-Max={init_to_max_path_length:.2f} mm, Max-to-End={max_to_end_path_length:.2f} mm, Total={total_path_length:.2f} mm")
         
         else:
-            # For heatmap and single color schemes, use full trajectory (init to max)
-            traj_dist = hand_distance[reach_init:reach_max+1]
+            # For heatmap and single color schemes, use extended trajectory (10 frames before init to max)
+            pre_reach_frames = 10
+            start_frame = max(0, reach_init - pre_reach_frames)
+            traj_dist = hand_distance[start_frame:reach_max+1]
             
             # Remove NaN values
             valid_mask = ~np.isnan(traj_dist)
@@ -1300,24 +1310,30 @@ def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0,
             traj_dist_clean = traj_dist[valid_mask]
             
             # Calculate distance differences using pre-computed distance
-            distances = np.abs(np.diff(traj_dist_clean))  # Use absolute distance differences
-            full_path_length = np.sum(distances)  # Total path length in mm
+            distances = np.diff(traj_dist_clean)  # Use signed distance differences for velocity
+            full_path_length = np.sum(np.abs(distances))  # Total path length in mm (use absolute for path length)
             
             # Convert to velocity (mm/s)
             velocities = distances / dt
             
-            # Smooth velocities if requested
+            # Smooth velocities if requested - use moving average for significant smoothing
             if smooth_velocity and len(velocities) > smooth_window:
                 try:
-                    velocities_smooth = smooth_trajectory_advanced(velocities, method='savgol', 
-                                                                 window_length=smooth_window, polyorder=2)
+                    velocities_smooth = smooth_trajectory_advanced(velocities, method='moving_average', 
+                                                                 window_size=smooth_window)
                 except:
                     velocities_smooth = velocities
             else:
                 velocities_smooth = velocities
                 
-            # Create time axis (relative to reach start)
-            time_points = np.arange(len(velocities_smooth)) * dt
+            # Create time axis starting from negative time (10 frames before reach_init = time 0)
+            frames_before_init = reach_init - start_frame
+            start_time = -frames_before_init * dt  # Negative time for pre-reach period
+            time_points = start_time + np.arange(len(velocities_smooth)) * dt
+            
+            # Calculate reach max time (time 0 is reach_init, so reach_max is at positive time)
+            max_frame_offset = reach_max - reach_init
+            max_time = max_frame_offset * dt
             
             # Store data
             reach_data.append({
@@ -1325,7 +1341,9 @@ def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0,
                 'velocity': velocities_smooth,
                 'behavior': behavior,
                 'reach_idx': idx,
-                'phase': 'full'
+                'phase': 'full',
+                'max_time': max_time,  # Time of reach max relative to reach init
+                'max_velocity': velocities_smooth[min(max_frame_offset + frames_before_init, len(velocities_smooth) - 1)] if len(velocities_smooth) > max_frame_offset + frames_before_init else velocities_smooth[-1]
             })
             
             # Collect all velocities for color normalization
@@ -1375,21 +1393,47 @@ def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0,
                        color=color, linewidth=2, alpha=0.8)
                        
         elif color_scheme == 'events':
-            # Color based on phase (init-to-max vs max-to-end)
-            if phase == 'init_to_max':
-                color = init_max_color
-                alpha = 0.7
-            elif phase == 'max_to_end':
-                color = max_end_color
-                alpha = 0.7
+            # Plot continuous line with color change at reach max
+            if phase == 'events_full':
+                transition_idx = reach.get('transition_index', len(velocity_pts) // 2)
+                
+                # Plot init-to-max segment
+                if transition_idx > 0:
+                    ax.plot(time_pts[:transition_idx+1], velocity_pts[:transition_idx+1], 
+                           color=init_max_color, linewidth=2, alpha=0.7)
+                
+                # Plot max-to-end segment
+                if transition_idx < len(time_pts) - 1:
+                    ax.plot(time_pts[transition_idx:], velocity_pts[transition_idx:], 
+                           color=max_end_color, linewidth=2, alpha=0.7)
             else:
-                color = single_color
-                alpha = 0.7
-            
-            ax.plot(time_pts, velocity_pts, color=color, linewidth=2, alpha=alpha)
+                # Fallback for any remaining old-style data
+                if phase == 'init_to_max':
+                    color = init_max_color
+                elif phase == 'max_to_end':
+                    color = max_end_color
+                else:
+                    color = single_color
+                ax.plot(time_pts, velocity_pts, color=color, linewidth=2, alpha=0.7)
             
         else:  # single color scheme
             ax.plot(time_pts, velocity_pts, color=single_color, linewidth=2, alpha=0.7)
+    
+    # Plot reach max markers if requested
+    if mark_reach_max:
+        reach_max_times = []
+        reach_max_velocities = []
+        
+        for reach in reach_data:
+            if 'max_time' in reach and 'max_velocity' in reach:
+                reach_max_times.append(reach['max_time'])
+                reach_max_velocities.append(reach['max_velocity'])
+        
+        if reach_max_times:
+            ax.scatter(reach_max_times, reach_max_velocities, 
+                      marker=max_marker, s=max_marker_size, 
+                      color=max_marker_color, edgecolors='white', linewidth=1,
+                      zorder=10, label='Reach Max Points')
     
     # Calculate and plot averages
     success_velocities = []
@@ -1442,7 +1486,7 @@ def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0,
             ax.legend(handles=custom_lines)
     
     # Formatting
-    ax.set_xlabel('Time (seconds)', fontsize=12)
+    ax.set_xlabel('Time (seconds, t=0 is reach init)', fontsize=12)
     ax.set_ylabel('Velocity (mm/s)', fontsize=12) 
     ax.set_title(f'Reach Velocity Profiles\n{title_suffix}', fontsize=14)
     ax.grid(True, alpha=0.3)
@@ -1467,9 +1511,14 @@ def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0,
     
     # Count reaches by phase for events mode
     if color_scheme == 'events':
-        init_max_count = len([r for r in reach_data if r.get('phase') == 'init_to_max'])
-        max_end_count = len([r for r in reach_data if r.get('phase') == 'max_to_end'])
-        print(f"Processed {init_max_count} init-to-max segments and {max_end_count} max-to-end segments")
+        events_full_count = len([r for r in reach_data if r.get('phase') == 'events_full'])
+        old_init_max_count = len([r for r in reach_data if r.get('phase') == 'init_to_max'])
+        old_max_end_count = len([r for r in reach_data if r.get('phase') == 'max_to_end'])
+        
+        if events_full_count > 0:
+            print(f"Processed {events_full_count} continuous reach trajectories with color transitions")
+        else:
+            print(f"Processed {old_init_max_count} init-to-max segments and {old_max_end_count} max-to-end segments")
     else:
         reach_count = len(reach_data)
         success_count = len(success_velocities)
@@ -1589,8 +1638,13 @@ def main():
         save_path=os.path.join(save_path, f'{id}_reach_velocity_events.png'),
         frame_rate=150.0,  # Correct frame rate
         smooth_velocity=True,
-        smooth_window=5,
-        color_scheme='events'
+        smooth_window=15,  # Larger window for significant smoothing with moving average
+        color_scheme='events',
+        mark_reach_max=True,
+        max_marker='*',
+        max_marker_size=100,
+        max_marker_color='black',
+        show_averages=False
     )
     
 
