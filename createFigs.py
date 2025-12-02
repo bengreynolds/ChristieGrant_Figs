@@ -1151,7 +1151,8 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
 
 def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0, smooth_velocity=True, smooth_window=5, 
                         color_scheme='heatmap', colormap='viridis', single_color='blue', init_max_color='blue', max_end_color='yellow',
-                        show_averages=False, mark_reach_max=True, max_marker='*', max_marker_size=50, max_marker_color='black'):
+                        show_averages=False, mark_reach_max=True, max_marker='*', max_marker_size=50, max_marker_color='black',
+                        allow_negative=True):
     """
     Plot velocity profiles for reach trajectories using 3D distance data.
     
@@ -1175,6 +1176,9 @@ def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0,
         max_marker: Marker style for reach max points (default='*' for star)
         max_marker_size: Size of reach max markers (default=50)
         max_marker_color: Color of reach max markers (default='black')
+        allow_negative: Whether to allow negative velocities (default=True)
+                       True: Show signed velocities (negative when moving away from target)
+                       False: Show absolute velocities (always positive)
     """
     # Load 3D mm data
     print("Loading 3D trajectory data...")
@@ -1233,8 +1237,12 @@ def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0,
             traj_dist_clean = traj_dist[valid_mask]
             
             # Calculate distance differences using pre-computed distance
-            distances = np.diff(traj_dist_clean)  # Use signed distance differences for velocity
-            full_path_length = np.sum(np.abs(distances))  # Total path length in mm (use absolute for path length)
+            if allow_negative:
+                distances = np.diff(traj_dist_clean)  # Use signed distance differences for velocity
+                full_path_length = np.sum(np.abs(distances))  # Total path length in mm (use absolute for path length)
+            else:
+                distances = np.abs(np.diff(traj_dist_clean))  # Use absolute distance differences
+                full_path_length = np.sum(distances)  # Total path length in mm
             
             # Convert to velocity (mm/s)
             velocities = distances / dt
@@ -1310,8 +1318,12 @@ def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=150.0,
             traj_dist_clean = traj_dist[valid_mask]
             
             # Calculate distance differences using pre-computed distance
-            distances = np.diff(traj_dist_clean)  # Use signed distance differences for velocity
-            full_path_length = np.sum(np.abs(distances))  # Total path length in mm (use absolute for path length)
+            if allow_negative:
+                distances = np.diff(traj_dist_clean)  # Use signed distance differences for velocity
+                full_path_length = np.sum(np.abs(distances))  # Total path length in mm (use absolute for path length)
+            else:
+                distances = np.abs(np.diff(traj_dist_clean))  # Use absolute distance differences
+                full_path_length = np.sum(distances)  # Total path length in mm
             
             # Convert to velocity (mm/s)
             velocities = distances / dt
