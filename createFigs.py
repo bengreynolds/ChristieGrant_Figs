@@ -3,6 +3,7 @@ import os
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+import matplotlib.cm as cm
 from mpl_toolkits.mplot3d import proj3d
 import cv2
 from scipy.signal import savgol_filter, medfilt
@@ -1148,6 +1149,325 @@ def reach_end_overlay(vid_path, data_path_mm, pixel_data_path, curated_path, fra
     
     print(f"Reach end overlay saved to: {final_save_path}")
 
+def plot_reach_velocity(data_path_mm, curated_path, save_path, frame_rate=30.0, smooth_velocity=True, smooth_window=5, 
+                        color_scheme='heatmap', colormap='viridis', single_color='blue', init_max_color='orange', max_end_color='purple'):
+    """
+    Plot velocity profiles for reach trajectories using 3D distance data.
+    
+    Args:
+        data_path_mm: Path to H5 file with 3D mm data
+        curated_path: Path to curator Excel file
+        save_path: Path to save the velocity plot
+        frame_rate: Video frame rate in fps (default=30.0)
+        smooth_velocity: Whether to smooth velocity data (default=True)
+        smooth_window: Window size for velocity smoothing (default=5)
+        color_scheme: Coloring scheme - 'heatmap', 'events', 'single' (default='heatmap')
+                     'heatmap': Gradient coloring based on velocity magnitude
+                     'events': Different colors for init-to-max vs max-to-end phases
+                     'single': Same color for entire trajectory
+        colormap: Colormap name for heatmap scheme (default='viridis')
+        single_color: Color for single scheme (default='blue')
+        init_max_color: Color for init-to-max phase in events scheme (default='orange')
+        max_end_color: Color for max-to-end phase in events scheme (default='purple')
+    """
+    # Load 3D mm data
+    print("Loading 3D trajectory data...")
+    mm_data = pd.read_hdf(data_path_mm)
+    try:
+        scorer = mm_data.columns.levels[0][0]
+        print(f"DLC data detected, using scorer: {scorer}")
+        # Extract hand coordinates and distance
+        hand_x = mm_data[scorer]['Hand']['x'].values
+        hand_y = mm_data[scorer]['Hand']['y'].values 
+        hand_z = mm_data[scorer]['Hand']['z'].values
+        hand_distance = mm_data[scorer]['Hand']['distance'].values
+    except:
+        print("Non-DLC format detected, using standard column names")
+        # Non-DLC format
+        hand_x = mm_data['Hand']['x_filt'].values
+        hand_y = mm_data['Hand']['y_filt'].values
+        hand_z = mm_data['Hand']['z_filt'].values
+        hand_distance = mm_data['Hand']['distance'].values
+    
+    # Load curated data
+    curated_data = pd.read_excel(curated_path)
+    
+    # Create figure
+    fig, ax = plt.subplots(figsize=(12, 8))
+    
+    # Process each reach
+    all_velocities = []  # For color normalization
+    reach_data = []      # Store reach info for plotting
+    
+    print("Processing reach trajectories...")
+    for idx, row in curated_data.iterrows():
+        if row['behaviors'] not in ['grabbed', 'dropped']:
+            continue
+            
+        reach_init = int(row['reachInit'])
+        reach_max = int(row['reachMax'])
+        reach_end = int(row['reachEnd'])
+        behavior = row['behaviors']
+        
+        if color_scheme == 'events':
+            # For events coloring, process init-to-max and max-to-end separately
+            
+            # Process init-to-max segment
+            traj_x_init_max = hand_x[reach_init:reach_max+1]
+            traj_y_init_max = hand_y[reach_init:reach_max+1]
+            traj_z_init_max = hand_z[reach_init:reach_max+1]
+            traj_dist_init_max = hand_distance[reach_init:reach_max+1]
+            
+            valid_mask_init_max = ~(np.isnan(traj_x_init_max) | np.isnan(traj_y_init_max) | np.isnan(traj_z_init_max) | np.isnan(traj_dist_init_max))
+            if np.sum(valid_mask_init_max) >= 3:
+                traj_dist_clean = traj_dist_init_max[valid_mask_init_max]
+                
+                distances = np.diff(traj_dist_clean)  # Use pre-computed distance differences
+                velocities = distances / (1.0 / frame_rate)
+                
+                if smooth_velocity and len(velocities) > smooth_window:
+                    try:
+                        velocities_smooth = smooth_trajectory_advanced(velocities, method='savgol', 
+                                                                     window_length=smooth_window, polyorder=2)
+                    except:
+                        velocities_smooth = velocities
+                else:
+                    velocities_smooth = velocities
+                
+                time_points = np.arange(len(velocities_smooth)) * (1.0 / frame_rate)
+                
+                reach_data.append({
+                    'time': time_points,
+                    'velocity': velocities_smooth,
+                    'behavior': behavior,
+                    'reach_idx': idx,
+                    'phase': 'init_to_max'
+                })
+                all_velocities.extend(velocities_smooth)
+            
+            # Process max-to-end segment  
+            traj_x_max_end = hand_x[reach_max:reach_end+1]
+            traj_y_max_end = hand_y[reach_max:reach_end+1]
+            traj_z_max_end = hand_z[reach_max:reach_end+1]
+            traj_dist_max_end = hand_distance[reach_max:reach_end+1]
+            
+            valid_mask_max_end = ~(np.isnan(traj_x_max_end) | np.isnan(traj_y_max_end) | np.isnan(traj_z_max_end) | np.isnan(traj_dist_max_end))
+            if np.sum(valid_mask_max_end) >= 3:
+                traj_dist_clean = traj_dist_max_end[valid_mask_max_end]
+                
+                distances = np.diff(traj_dist_clean)  # Use pre-computed distance differences
+                velocities = distances / (1.0 / frame_rate)
+                
+                if smooth_velocity and len(velocities) > smooth_window:
+                    try:
+                        velocities_smooth = smooth_trajectory_advanced(velocities, method='savgol', 
+                                                                     window_length=smooth_window, polyorder=2)
+                    except:
+                        velocities_smooth = velocities
+                else:
+                    velocities_smooth = velocities
+                
+                # Time offset for max-to-end phase
+                max_duration = len(reach_data[-1]['time']) * (1.0 / frame_rate) if reach_data else 0
+                time_points = max_duration + np.arange(len(velocities_smooth)) * (1.0 / frame_rate)
+                
+                reach_data.append({
+                    'time': time_points,
+                    'velocity': velocities_smooth,
+                    'behavior': behavior,
+                    'reach_idx': idx,
+                    'phase': 'max_to_end'
+                })
+                all_velocities.extend(velocities_smooth)
+        
+        else:
+            # For heatmap and single color schemes, use full trajectory (init to max)
+            traj_x = hand_x[reach_init:reach_max+1]
+            traj_y = hand_y[reach_init:reach_max+1]
+            traj_z = hand_z[reach_init:reach_max+1]
+            traj_dist = hand_distance[reach_init:reach_max+1]
+            
+            # Remove NaN values
+            valid_mask = ~(np.isnan(traj_x) | np.isnan(traj_y) | np.isnan(traj_z) | np.isnan(traj_dist))
+            if np.sum(valid_mask) < 3:
+                continue  # Skip if too few valid points
+                
+            traj_dist_clean = traj_dist[valid_mask]
+            
+            # Calculate distance differences using pre-computed distance
+            distances = np.diff(traj_dist_clean)  # Distance in mm
+            
+            # Convert to velocity (mm/s)
+            dt = 1.0 / frame_rate  # Time between frames in seconds
+            velocities = distances / dt
+            
+            # Smooth velocities if requested
+            if smooth_velocity and len(velocities) > smooth_window:
+                try:
+                    velocities_smooth = smooth_trajectory_advanced(velocities, method='savgol', 
+                                                                 window_length=smooth_window, polyorder=2)
+                except:
+                    velocities_smooth = velocities
+            else:
+                velocities_smooth = velocities
+                
+            # Create time axis (relative to reach start)
+            time_points = np.arange(len(velocities_smooth)) * dt
+            
+            # Store data
+            reach_data.append({
+                'time': time_points,
+                'velocity': velocities_smooth,
+                'behavior': behavior,
+                'reach_idx': idx,
+                'phase': 'full'
+            })
+            
+            # Collect all velocities for color normalization
+            all_velocities.extend(velocities_smooth)
+    
+    # Normalize velocities for colormap if needed
+    if all_velocities:
+        vmin = np.nanmin(all_velocities)
+        vmax = np.nanmax(all_velocities)
+        print(f"Velocity range: {vmin:.2f} - {vmax:.2f} mm/s")
+    else:
+        print("No valid velocity data found")
+        return
+    
+    # Setup coloring based on scheme
+    if color_scheme == 'heatmap':
+        colormap = cm.get_cmap(colormap)
+        show_colorbar = True
+        title_suffix = "(Color intensity represents velocity magnitude)"
+    elif color_scheme == 'events':
+        show_colorbar = False
+        title_suffix = f"(Init-to-max: {init_max_color}, Max-to-end: {max_end_color})"
+    else:  # single color
+        show_colorbar = False
+        title_suffix = f"(All trajectories: {single_color})"
+    
+    # Plot each reach trajectory
+    for reach in reach_data:
+        time_pts = reach['time']
+        velocity_pts = reach['velocity']
+        behavior = reach['behavior']
+        phase = reach.get('phase', 'full')
+        
+        if color_scheme == 'heatmap':
+            # Create segments for gradient coloring based on velocity
+            for i in range(len(velocity_pts) - 1):
+                # Normalize velocity for color mapping
+                norm_vel = (velocity_pts[i] - vmin) / (vmax - vmin) if vmax > vmin else 0
+                color = colormap(norm_vel)
+                
+                # Plot line segment
+                ax.plot([time_pts[i], time_pts[i+1]], 
+                       [velocity_pts[i], velocity_pts[i+1]], 
+                       color=color, linewidth=2, alpha=0.8)
+                       
+        elif color_scheme == 'events':
+            # Color based on phase (init-to-max vs max-to-end)
+            if phase == 'init_to_max':
+                color = init_max_color
+                alpha = 0.7
+            elif phase == 'max_to_end':
+                color = max_end_color
+                alpha = 0.7
+            else:
+                color = single_color
+                alpha = 0.7
+            
+            ax.plot(time_pts, velocity_pts, color=color, linewidth=2, alpha=alpha)
+            
+        else:  # single color scheme
+            ax.plot(time_pts, velocity_pts, color=single_color, linewidth=2, alpha=0.7)
+    
+    # Calculate and plot averages
+    success_velocities = []
+    fail_velocities = []
+    
+    for reach in reach_data:
+        if reach['behavior'] == 'grabbed':
+            success_velocities.append(reach['velocity'])
+        elif reach['behavior'] == 'dropped':
+            fail_velocities.append(reach['velocity'])
+    
+    # Add average velocity lines
+    if success_velocities:
+        # Calculate average successful reach velocity profile
+        max_length = max(len(v) for v in success_velocities)
+        success_avg = np.full(max_length, np.nan)
+        for i in range(max_length):
+            values_at_i = [v[i] for v in success_velocities if i < len(v)]
+            if values_at_i:
+                success_avg[i] = np.nanmean(values_at_i)
+        
+        time_avg = np.arange(len(success_avg)) * dt
+        ax.plot(time_avg, success_avg, 'g-', linewidth=3, alpha=0.9, 
+                label=f'Avg Successful (n={len(success_velocities)})')
+    
+    if fail_velocities:
+        # Calculate average failed reach velocity profile  
+        max_length = max(len(v) for v in fail_velocities)
+        fail_avg = np.full(max_length, np.nan)
+        for i in range(max_length):
+            values_at_i = [v[i] for v in fail_velocities if i < len(v)]
+            if values_at_i:
+                fail_avg[i] = np.nanmean(values_at_i)
+                
+        time_avg = np.arange(len(fail_avg)) * dt
+        ax.plot(time_avg, fail_avg, 'r-', linewidth=3, alpha=0.9, 
+                label=f'Avg Failed (n={len(fail_velocities)})')
+    
+    # Add custom legend entries for events coloring
+    if color_scheme == 'events':
+        from matplotlib.lines import Line2D
+        custom_lines = [
+            Line2D([0], [0], color=init_max_color, lw=2, label='Init to Max'),
+            Line2D([0], [0], color=max_end_color, lw=2, label='Max to End')
+        ]
+        if success_velocities or fail_velocities:
+            # Combine with average lines
+            ax.legend(handles=ax.get_legend().get_lines() + custom_lines if ax.get_legend() else custom_lines)
+        else:
+            ax.legend(handles=custom_lines)
+    
+    # Formatting
+    ax.set_xlabel('Time (seconds)', fontsize=12)
+    ax.set_ylabel('Velocity (mm/s)', fontsize=12) 
+    ax.set_title(f'Reach Velocity Profiles\n{title_suffix}', fontsize=14)
+    ax.grid(True, alpha=0.3)
+    
+    # Add legend if not already added
+    if color_scheme != 'events' and (success_velocities or fail_velocities):
+        ax.legend()
+    
+    # Add colorbar for heatmap
+    if show_colorbar:
+        sm = plt.cm.ScalarMappable(cmap=colormap, norm=plt.Normalize(vmin=vmin, vmax=vmax))
+        sm.set_array([])
+        cbar = plt.colorbar(sm, ax=ax, shrink=0.8)
+        cbar.set_label('Velocity (mm/s)', rotation=270, labelpad=15)
+    
+    # Save plot
+    plt.tight_layout()
+    plt.savefig(save_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    
+    print(f"Velocity plot saved to: {save_path}")
+    
+    # Count reaches by phase for events mode
+    if color_scheme == 'events':
+        init_max_count = len([r for r in reach_data if r.get('phase') == 'init_to_max'])
+        max_end_count = len([r for r in reach_data if r.get('phase') == 'max_to_end'])
+        print(f"Processed {init_max_count} init-to-max segments and {max_end_count} max-to-end segments")
+    else:
+        reach_count = len(reach_data)
+        success_count = len(success_velocities)
+        fail_count = len(fail_velocities)
+        print(f"Processed {reach_count} reaches ({success_count} successful, {fail_count} failed)")
+
 def main():
 
     # # Extract indices from curated data
@@ -1178,33 +1498,54 @@ def main():
     #                          os.path.join(save_path, f'{id}_single_reach_overlay_row{reach_ndx}.png'))
     
     # Simplified path configuration
-    base_data_dir = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training"
-    base_curator_dir = r"C:\Users\reynoben\Documents\Curators\testSole"
+    base_data_dir = r"Z:\PHYS\ChristieLab\Data\MSP_Z\Reach_Training\2025"
+    # base_curator_dir = r"C:\Users\reynoben\Documents\Curators\testSole"
     
-    # Session details
-    date = "20251118"
-    subject = "christie2P"
-    session = "session001"
-    target_frame = 137220  # Frame number to analyze (0-based indexing)
-    
-    # date = "20251119"
+    # # Session details
+    # date = "20251118"
     # subject = "christie2P"
-    # session = "session002"
-    # target_frame = 7850  # Frame number to analyze (0-based indexing)
+    # session = "session001"
+    # target_frame = 137220  # Frame number to analyze (0-based indexing)
     
-    date = "20251120"
-    subject = "christie2P"
-    session = "session004"
-    target_frame = 207418  # Frame number to analyze (0-based indexing)
+    # # date = "20251118"
+    # # subject = "christie2P"
+    # # session = "session001"
+    # # target_frame = 269100  # Frame number to analyze (0-based indexing)
+    
+    # # date = "20251120"
+    # # subject = "christie2P"
+    # # session = "session004"
+    # # target_frame = 207418  # Frame number to analyze (0-based indexing)
     
     
     dlc_model = "DLC_resnet50_Apr2025Apr25shuffle1_1030000"
+    # curator_suffix = "testSole"
+
+    # base_data_dir = r"Z:\PHYS\ChristieLab\Data\ReachingData\CompressedData"
+    base_curator_dir = r"C:\Users\reynoben\Documents\Curators\testSole"
+    
+    # Session details
+    date = "20251124"
+    subject = "christie2P"
+    session = "session001"
+    target_frame = 33630 # Frame number to analyze (0-based indexing)
+    
+    # date = "20251118"
+    # subject = "christie2P"
+    # session = "session001"
+    # target_frame = 269100  # Frame number to analyze (0-based indexing)
+    
+    # date = "20251120"
+    # subject = "christie2P"
+    # session = "session004"
+    # target_frame = 207418  # Frame number to analyze (0-based indexing)
+    
+    
+    # dlc_model = "DLC_resnet50_Reach2PDec5shuffle1_1030000"
     curator_suffix = "testSole"
     
-    # Auto-generate paths
-    year = date[:4]
     session_id = f"{date}_{subject}_{session}"
-    session_dir = os.path.join(base_data_dir, year, date, subject, session)
+    session_dir = os.path.join(base_data_dir, date, subject, session)
     
     vid_path = os.path.join(session_dir, f"{session_id}_sideCam-0000.mp4")
     data_path_mm = os.path.join(session_dir, f"{session_id}_filt_data.h5")
@@ -1216,19 +1557,34 @@ def main():
     
     # Example: Create reach end overlay for specific frame
 
-    reach_end_overlay(
-        vid_path=vid_path,
+    # reach_end_overlay(
+    #     vid_path=vid_path,
+    #     data_path_mm=data_path_mm,
+    #     pixel_data_path=data_path_pixels,
+    #     curated_path=curated_path,
+    #     frame_number=target_frame,
+    #     save_path=os.path.join(save_path, f'{id}_reach_end_overlay_frame{target_frame}'),
+    #     export_type='png',  # 'png', 'eps', 'svg', 'pdf', etc.
+    #     smooth_polyorder=3,
+    #     smooth_window=11,
+    #     # override_end_frame=207478,
+    #     plot_pellet_trajectory=True
+    # )
+    
+    # Example: Create velocity plots with different coloring schemes
+
+    
+    # Events coloring (init-to-max vs max-to-end phases)
+    plot_reach_velocity(
         data_path_mm=data_path_mm,
-        pixel_data_path=data_path_pixels,
         curated_path=curated_path,
-        frame_number=target_frame,
-        save_path=os.path.join(save_path, f'{id}_reach_end_overlay_frame{target_frame}'),
-        export_type='png',  # 'png', 'eps', 'svg', 'pdf', etc.
-        smooth_polyorder=3,
-        smooth_window=7,
-        override_end_frame=207478,
-        plot_pellet_trajectory=True
+        save_path=os.path.join(save_path, f'{id}_reach_velocity_events.png'),
+        frame_rate=30.0,
+        smooth_velocity=True,
+        smooth_window=5,
+        color_scheme='events'
     )
+    
 
 if __name__ == "__main__":
     main()
