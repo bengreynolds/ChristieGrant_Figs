@@ -1859,7 +1859,7 @@ def main():
         max_marker_size=100,
         max_marker_color='black',
         show_averages=False,
-        allow_negative=True  # Allow negative velocities for directional information
+        allow_negative=False  # Allow negative velocities for directional information
     )
     
     # Create plots for single session (3D trajectories)
